@@ -1,8 +1,20 @@
 # AudioDSP 1.4.0 · Windows 多设备音频控制台
 
+[下载 Windows x64 完整包](https://github.com/lantianxiadejiyuyun/max-studio-out/releases/download/v1.4.0/AudioDSP-win-x64.zip) · [单独下载 AudioDSP.exe](https://github.com/lantianxiadejiyuyun/max-studio-out/releases/download/v1.4.0/AudioDSP.exe) · [发布说明、测试音频与第三方许可](https://github.com/lantianxiadejiyuyun/max-studio-out/releases/tag/v1.4.0)
+
 使用发布压缩包时，解压后直接双击 `AudioDSP.exe`。如果旧版正在运行，请先暂停音乐，从托盘退出旧版，再启动新版。程序为单实例，两个版本同时打开时只会显示先启动的窗口。新版会读取原有通道和延迟设置。
 
 Windows x64 独立版本包含运行时，首次启动需要解压运行组件。全新配置默认处于待机状态，主音量为 −20 dB，不会修改 Windows 默认音频设备。
+
+## 手机麦克风与第三方虚拟音频设备
+
+| 需求 | 使用方式 |
+| --- | --- |
+| 在 AudioDSP 内用手机测量、校准或监听 | 使用下方的「扫码连接手机麦克风」，无需安装第三方应用或驱动。手机只在 AudioDSP 内可选 |
+| 在其他 Windows 应用中把手机当作虚拟麦克风 | 可选用 [WO Mic 虚拟麦克风官网](https://wolicheng.com/womic/) 提供的手机应用、电脑客户端和驱动，按其说明独立配对 |
+| 将播放器或系统声音送入 AudioDSP | 从 [VB-Audio 的 VB-CABLE 虚拟声卡官网](https://vb-audio.com/Cable/) 获取驱动。播放器选 `CABLE Input`，AudioDSP 选 `CABLE Output` |
+
+发布包不含第三方驱动。只使用内置手机麦克风时，保留 Windows 和其他应用的音频设置即可。
 
 ## 扫码连接手机麦克风
 
@@ -84,7 +96,7 @@ Windows x64 独立版本包含运行时，首次启动需要解压运行组件�
 
 ## 让所有设备都经过分频和延迟
 
-1. 通过「接线指南 → VB-CABLE 官网」打开厂商页面，单独下载并安装 Windows 版 VB-CABLE，按驱动提示重启。程序不捆绑驱动。
+1. 打开 [VB-CABLE 官网](https://vb-audio.com/Cable/) 或点击软件内的「接线指南 → VB-CABLE 官网」，下载并安装 Windows 版 VB-CABLE，按驱动提示重启。
 2. 在播放器或系统声音设置中把播放设备选为 `CABLE Input`。先对单个播放器试用，路由确认后再切换系统默认输出。
 3. 在 AudioDSP 的输入音源选择「虚拟声卡 · CABLE Output」。请勿将输出接回同一根虚拟线。Windows 的“侦听此设备”应关闭，防止出现重复回声。
 4. 确认 Windows 允许桌面应用访问录音端。点击「开始输出」。如果列表没有更新，点击输入框旁的刷新按钮。
