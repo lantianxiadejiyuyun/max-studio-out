@@ -1,0 +1,22 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <UseWindowsForms>true</UseWindowsForms>
+    <AssemblyName>AudioDSP</AssemblyName>
+    <RootNamespace>AudioDsp.Desktop</RootNamespace>
+    <Product>AudioDSP</Product>
+    <Description>多设备音频输出与电子分频</Description>
+    <Version>1.4.0</Version>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <ApplicationIcon Condition="'$(AudioDspIcon)' != ''">$(AudioDspIcon)</ApplicationIcon>
+  </PropertyGroup>
+  <ItemGroup>
+    <Using Remove="System.Windows.Forms" />
+    <Using Remove="System.Drawing" />
+    <Using Include="System.IO" />
+    <ProjectReference Include="../AudioDsp.Audio/AudioDsp.Audio.csproj" />
+    <ProjectReference Include="../AudioDsp.Phone/AudioDsp.Phone.csproj" />
+  </ItemGroup>
+</Project>

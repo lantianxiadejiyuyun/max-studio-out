@@ -1,0 +1,165 @@
+<Window x:Class="AudioDsp.Desktop.MainWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:local="clr-namespace:AudioDsp.Desktop"
+        Style="{StaticResource Surface}" Title="AudioDSP  ·  多设备音频控制台"
+        Width="1240" Height="872" MinWidth="940" MinHeight="620" WindowStartupLocation="CenterScreen">
+    <ScrollViewer Background="{StaticResource Base}" HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Auto" CanContentScroll="False">
+        <Grid Margin="22,16,22,12" MinWidth="1010" MinHeight="682">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="0.86*" MinHeight="176"/>
+                <RowDefinition Height="1.15*" MinHeight="368"/>
+                <RowDefinition Height="Auto"/>
+            </Grid.RowDefinitions>
+            <DockPanel Margin="0,0,0,15">
+                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                    <TextBlock x:Name="PresetName" Style="{StaticResource Caption}" MaxWidth="110" TextTrimming="CharacterEllipsis" Margin="0,0,10,0"/>
+                    <Button Content="载入预设" Click="LoadPreset"/>
+                    <Button Content="另存预设" Click="SavePreset" Margin="7,0"/>
+                    <Button Content="全部设备音量" x:Name="Volumes" Click="OpenDeviceVolumes" Margin="0,0,7,0"/>
+                    <Button Content="试听与校准" Click="OpenCalibration" Margin="0,0,7,0" ToolTip="试听测试声音、检查麦克风或测量两路相对延迟"/>
+                    <Button Content="扫频校准" Click="OpenSweepCalibration" Margin="0,0,7,0" ToolTip="试听对数扫频，测量单路频响并查看均衡建议"/>
+                    <Button Content="一键校准" Click="OpenAutomaticCalibration" Margin="0,0,7,0" Foreground="{StaticResource Accent}" ToolTip="用手机扫码或电脑麦克风，自动匹配设备音量、延迟和 EQ"/>
+                    <Button Content="设置" Click="OpenSettings"/>
+                </StackPanel>
+                <StackPanel Orientation="Horizontal">
+                    <Border Background="{StaticResource Accent}" CornerRadius="9" Width="36" Height="36">
+                        <Path Stroke="#102720" StrokeThickness="2.5" StrokeStartLineCap="Round" StrokeEndLineCap="Round"
+                              HorizontalAlignment="Center" VerticalAlignment="Center" Data="M 1,9 L 1,14 M 6,5 L 6,18 M 11,1 L 11,22 M 16,7 L 16,16 M 21,10 L 21,13"/>
+                    </Border>
+                    <TextBlock Text="AudioDSP" Margin="11,0,14,0" FontSize="23" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                    <Border Background="{StaticResource Raised}" Padding="10,5" CornerRadius="12" VerticalAlignment="Center">
+                        <StackPanel Orientation="Horizontal">
+                            <Ellipse x:Name="StatusLight" Fill="{StaticResource Dim}" Height="7" Width="7" Margin="0,0,7,0"/>
+                            <TextBlock x:Name="RunState" Text="准备中" Style="{StaticResource Caption}"/>
+                        </StackPanel>
+                    </Border>
+                </StackPanel>
+            </DockPanel>
+            <Border Grid.Row="1" Style="{StaticResource Card}" Margin="0,0,0,12">
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="1.4*"/>
+                        <ColumnDefinition Width="1*"/>
+                        <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+                    <StackPanel>
+                        <DockPanel Margin="0,0,0,6">
+                            <TextBlock Text="输入音源" Style="{StaticResource Caption}"/>
+                            <Button x:Name="WindowsVolume" Content="Windows —  ▾" Click="OpenSourceVolume" FontSize="12"
+                                    Margin="12,0,10,0" MinHeight="19" Padding="6,0" Foreground="{StaticResource Accent}"/>
+                            <CheckBox x:Name="FollowWindows" Content="主音量跟随" FontSize="12" Click="ToggleSourceVolume"
+                                      ToolTip="按 Windows 音量与静音自动调整，主音量滑块设置上限。点击左侧按钮选择跟随设备。"/>
+                            <TextBlock x:Name="InputFormat" HorizontalAlignment="Right" Style="{StaticResource Caption}"/>
+                        </DockPanel>
+                        <DockPanel>
+                            <Button DockPanel.Dock="Right" Width="34" Padding="0" FontFamily="Segoe MDL2 Assets" Content="&#xE72C;"
+                                    ToolTip="重新扫描设备" Click="RefreshDevices" Margin="6,0,0,0"/>
+                            <Button DockPanel.Dock="Right" x:Name="PhoneButton" Content="手机麦克风" Click="OpenPhone"
+                                    Margin="6,0,0,0" Padding="8,4" ToolTip="扫码添加手机麦克风，在 AudioDSP 内共享"/>
+                            <Button DockPanel.Dock="Right" x:Name="NoiseFilter" Content="底噪过滤" Click="OpenNoiseFilter"
+                                    Margin="6,0,0,0" Padding="8,4"/>
+                            <Button DockPanel.Dock="Right" x:Name="UseCable" Content="用虚拟声卡" Click="UseCableClicked"
+                                    ToolTip="将输入切换到 VB-CABLE 录音端，保留已有输出" Margin="6,0,0,0" Padding="8,4" Visibility="Collapsed"/>
+                            <ComboBox x:Name="Source" SelectionChanged="SourceChanged"/>
+                        </DockPanel>
+                    </StackPanel>
+                    <Grid Grid.Column="1" Margin="24,0">
+                        <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
+                        <DockPanel Margin="0,0,0,6">
+                            <TextBlock x:Name="MasterCaption" Text="主音量" Style="{StaticResource Caption}"/>
+                            <TextBlock x:Name="MasterValue" DockPanel.Dock="Right" FontSize="12" Foreground="{StaticResource Accent}" MinWidth="64" TextAlignment="Right"/>
+                            <CheckBox x:Name="Loudness" Content="响度增强" DockPanel.Dock="Right" Click="ToggleLoudness"
+                                      FontSize="12" VerticalAlignment="Center" Margin="8,0,0,0" ToolTip="抬高较轻的声音，强信号自动回落。所有输出使用相同的增强量，不影响校准。"/>
+                            <local:PeakMeter x:Name="InputMeter" Margin="12,0,3,0" VerticalAlignment="Center" Height="6" ToolTip="输入峰值"/>
+                        </DockPanel>
+                        <Slider Grid.Row="1" x:Name="Master" Minimum="-60" Maximum="0" Value="-20" SmallChange="0.5" TickFrequency="0.5" IsSnapToTickEnabled="True" ValueChanged="MasterChanged"/>
+                        <ProgressBar Grid.Row="1" x:Name="EffectiveMaster" Visibility="Collapsed" VerticalAlignment="Bottom"
+                                     IsHitTestVisible="False" Height="2" Margin="6,0,6,0" BorderThickness="0"
+                                     Minimum="-60" Maximum="0" Foreground="{StaticResource Accent}" Background="{StaticResource Raised}"/>
+                    </Grid>
+                    <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Bottom">
+                        <ToggleButton x:Name="Panic" Content="全局静音" Style="{StaticResource Mute}" Click="ToggleMasterMute" Height="34" ToolTip="仅静音 AudioDSP 的输出，快捷键 Ctrl+M"/>
+                        <Button x:Name="Run" Margin="9,0,0,0" Height="34" Width="111" Content="开始输出" Style="{StaticResource Primary}" Click="RunClicked" ToolTip="Ctrl+Enter"/>
+                    </StackPanel>
+                </Grid>
+            </Border>
+            <Border Grid.Row="2" Style="{StaticResource Card}" Margin="0,0,0,12">
+                <Grid>
+                    <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
+                    <DockPanel>
+                        <TextBlock Text="分频响应" Style="{StaticResource Heading}"/>
+                        <TextBlock Margin="10,0,16,0" Text="Hz  /  dB" Style="{StaticResource Caption}"/>
+                        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                            <CheckBox x:Name="ShowSum" Content="合并曲线" Margin="0,0,17,0" VerticalAlignment="Center" ToolTip="白色虚线为同源信号的理论合并，包含软件延迟，不含硬件延迟及房间响应" Click="ShowSumChanged"/>
+                            <ToggleButton x:Name="Mirror" Content="同声播放" Click="ModeClicked" ToolTip="所有输出恢复全频立体声，保留增益、延迟和均衡器"/>
+                            <ToggleButton x:Name="Crossover" Content="2.1 联动" Click="ModeClicked" Margin="5,0" ToolTip="第一路高通，第二路低通并混为单声道。拖动图表调整分频点"/>
+                            <ToggleButton x:Name="Custom" Content="自定义" Click="ModeClicked" ToolTip="独立设置每路滤波器"/>
+                        </StackPanel>
+                        <StackPanel Orientation="Horizontal" x:Name="Legend" VerticalAlignment="Center" ClipToBounds="True"/>
+                    </DockPanel>
+                    <local:ResponsePlot Grid.Row="1" Margin="0,7,0,0" x:Name="Plot"/>
+                </Grid>
+            </Border>
+            <Grid Grid.Row="3">
+                <Grid.ColumnDefinitions><ColumnDefinition Width="0.37*" MinWidth="340"/><ColumnDefinition Width="0.63*"/></Grid.ColumnDefinitions>
+                <Border Style="{StaticResource Card}" Margin="0,0,12,0" Padding="13,12">
+                    <DockPanel>
+                        <DockPanel DockPanel.Dock="Top" Margin="4,0,2,10">
+                            <Button DockPanel.Dock="Right" Content="＋ 添加输出" Click="AddRoute" Padding="8,4" MinHeight="28"/>
+                            <Button DockPanel.Dock="Right" x:Name="AddUsb" Content="＋ USB 输出" Click="OpenUsbOutputs"
+                                    Foreground="{StaticResource Accent}" Margin="0,0,6,0" Padding="8,4" MinHeight="28"
+                                    ToolTip="选择一台或多台 USB 耳机、音箱或声卡"/>
+                            <TextBlock x:Name="RouteCount" Style="{StaticResource Heading}"/>
+                        </DockPanel>
+                        <Grid DockPanel.Dock="Bottom" Margin="0,8,0,0">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="Auto"/>
+                                <ColumnDefinition Width="Auto"/>
+                            </Grid.ColumnDefinitions>
+                            <TextBlock Style="{StaticResource Caption}" Text="调整所选输出顺序" Margin="4,0,0,0"/>
+                            <Button x:Name="MoveUp" Grid.Column="1" Content="↑  上移" FontSize="12" Padding="8,3" MinHeight="26" Click="MoveRoute"/>
+                            <Button x:Name="MoveDown" Grid.Column="2" Content="↓  下移" FontSize="12" Padding="8,3" MinHeight="26" Click="MoveRoute" Margin="6,0,0,0"/>
+                        </Grid>
+                        <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                            <StackPanel x:Name="Routes"/>
+                        </ScrollViewer>
+                    </DockPanel>
+                </Border>
+                <Border Grid.Column="1" Style="{StaticResource Card}" Padding="16,12">
+                    <DockPanel>
+                        <Grid DockPanel.Dock="Top" Margin="0,0,0,8">
+                            <Grid.ColumnDefinitions><ColumnDefinition Width="0.31*"/><ColumnDefinition Width="0.69*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                            <TextBox x:Name="RouteName" MaxLength="36" ToolTip="为当前输出命名" Margin="0,0,9,0" LostKeyboardFocus="RouteNameChanged" KeyDown="RouteNameKeyDown"/>
+                            <ComboBox x:Name="Destination" Grid.Column="1" ToolTip="选择此路对应的物理设备" SelectionChanged="DestinationChanged"/>
+                            <Button Grid.Column="2" Content="移除" x:Name="Remove" Foreground="{StaticResource Red}" Click="RemoveRoute" Margin="9,0,0,0"/>
+                        </Grid>
+                        <local:DeviceVolumeControl x:Name="OutputVolume" DockPanel.Dock="Top" Margin="0,0,0,9"/>
+                        <DockPanel DockPanel.Dock="Top" Margin="0,0,0,9">
+                            <StackPanel Orientation="Horizontal" DockPanel.Dock="Right">
+                                <ToggleButton Content="通道静音" x:Name="RouteMute" Style="{StaticResource Mute}" Click="RouteSwitch" ToolTip="只静音 AudioDSP 的当前通道，其他应用照常播放"/>
+                                <ToggleButton Content="独听" x:Name="RouteSolo" Click="RouteSwitch" ToolTip="只播放标为独听的输出" Margin="6,0"/>
+                                <ToggleButton Content="反相" x:Name="RouteInvert" Click="RouteSwitch" ToolTip="反转信号极性"/>
+                            </StackPanel>
+                            <StackPanel Orientation="Horizontal">
+                                <ToggleButton x:Name="FilterPage" Content="分频与延迟" Click="TabClicked"/>
+                                <ToggleButton x:Name="EqPage" Content="参数均衡" Click="TabClicked" Margin="6,0"/>
+                                <ToggleButton x:Name="SyncPage" Content="同步监测" Click="TabClicked"/>
+                            </StackPanel>
+                        </DockPanel>
+                        <Border DockPanel.Dock="Top" Height="1" Background="{StaticResource Line}"/>
+                        <Grid x:Name="Editor" Margin="0,8,0,0"/>
+                    </DockPanel>
+                </Border>
+            </Grid>
+            <DockPanel Grid.Row="4" Margin="2,10,2,0">
+                <Button DockPanel.Dock="Right" Background="Transparent" Padding="8,1" MinHeight="23" FontSize="12" Content="接线指南" Click="OpenGuide"/>
+                <TextBlock x:Name="BottomInfo" DockPanel.Dock="Right" Margin="10,0,12,0" Style="{StaticResource Caption}"/>
+                <TextBlock x:Name="Notice" TextTrimming="CharacterEllipsis" Style="{StaticResource Caption}"/>
+            </DockPanel>
+        </Grid>
+    </ScrollViewer>
+</Window>

@@ -1,0 +1,21 @@
+<UserControl x:Class="AudioDsp.Desktop.DeviceVolumeControl"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             ToolTipService.ShowOnDisabled="True">
+    <Grid>
+        <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="78"/>
+            <ColumnDefinition Width="*"/>
+            <ColumnDefinition Width="64"/>
+            <ColumnDefinition Width="100"/>
+        </Grid.ColumnDefinitions>
+        <TextBlock Text="设备音量" Style="{StaticResource Caption}"/>
+        <Slider x:Name="Level" Grid.Column="1" Minimum="0" Maximum="100" TickFrequency="1"
+                SmallChange="1" LargeChange="5" IsSnapToTickEnabled="True" VerticalAlignment="Center"
+                AutomationProperties.Name="Windows 设备音量"/>
+        <TextBlock x:Name="Percent" Grid.Column="2" Style="{StaticResource Caption}" TextAlignment="Right"
+                   Margin="0,0,12,0" FontWeight="SemiBold" Text="—"/>
+        <ToggleButton x:Name="MuteDevice" Grid.Column="3" Content="设备静音" Style="{StaticResource Mute}"
+                      ToolTip="切换 Windows 设备静音，影响使用这台设备的所有应用"/>
+    </Grid>
+</UserControl>

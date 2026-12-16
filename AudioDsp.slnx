@@ -1,0 +1,6 @@
+<Solution>
+  <Project Path="src/AudioDsp.Core/AudioDsp.Core.csproj" />
+  <Project Path="src/AudioDsp.Audio/AudioDsp.Audio.csproj" />
+  <Project Path="src/AudioDsp.Phone/AudioDsp.Phone.csproj" />
+  <Project Path="src/AudioDsp.Desktop/AudioDsp.Desktop.csproj" />
+</Solution>

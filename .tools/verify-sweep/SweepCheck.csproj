@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <RestoreSources>$(MSBuildThisFileDirectory)..</RestoreSources>
+    <NuGetAudit>false</NuGetAudit>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../../src/AudioDsp.Audio/Calibration/*.cs;../../src/AudioDsp.Audio/DeviceVolume.cs;../../src/AudioDsp.Audio/AudioDevices.cs" />
+    <Compile Include="../../src/AudioDsp.Core/*.cs;../../src/AudioDsp.Core/Dsp/*.cs;../../src/AudioDsp.Core/Timing/*.cs" />
+    <PackageReference Include="NAudio.Wasapi" Version="2.2.1" />
+  </ItemGroup>
+</Project>
