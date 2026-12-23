@@ -38,6 +38,8 @@ internal sealed class PhonePanel : StackPanel
         var text = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
         hint.SetResourceReference(TextBlock.ForegroundProperty, "Dim");
         code.SetResourceReference(TextBlock.ForegroundProperty, "Accent");
+        code.SetResourceReference(TextBlock.FontFamilyProperty, "Digits");
+        identity.SetResourceReference(TextBlock.FontFamilyProperty, "Digits");
         identity.SetResourceReference(TextBlock.ForegroundProperty, "Dim");
         text.Children.Add(hint);
         text.Children.Add(code);

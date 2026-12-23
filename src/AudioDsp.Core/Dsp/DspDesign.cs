@@ -15,7 +15,8 @@ internal readonly record struct Biquad(double B0, double B1, double B2, double A
 internal static class DspDesign
 {
     private const int EqBands = 6;
-    public const int MaxSections = 4 + 4 + EqBands;
+    private const double MaxFrequencyRatio = 0.499;
+    public const int MaxSections = 4 + 4 + EqBands + GraphicEq.Count;
     public const int MaxDelaySeconds = 2;
     public const int MaxDelayTaps = 80;
     public const double PlaybackLookaheadMs = 1;
@@ -72,10 +73,7 @@ internal static class DspDesign
     {
         int count = AddCrossover(settings.HighPass, true, sampleRate, sections);
         count += AddCrossover(settings.LowPass, false, sampleRate, sections[count..]);
-        var bands = settings.Eq;
-        if (bands is null)
-            return count;
-
+        ReadOnlySpan<EqBand> bands = settings.Eq;
         for (int index = 0; index < Math.Min(bands.Length, EqBands); index++)
         {
             var band = bands[index];
@@ -83,23 +81,43 @@ internal static class DspDesign
                 || !double.IsFinite(band.Q) || !double.IsFinite(band.Frequency))
                 continue;
 
-            double tangent = Prewarp(band.Frequency, sampleRate);
-            double square = tangent * tangent;
-            double width = tangent / Math.Clamp(band.Q, 0.1, 20);
-            double amplitude = Math.Pow(10, Math.Clamp(band.GainDb, -18, 18) / 40);
-            double scale = 1 / (1 + width / amplitude + square);
-            double middle = 2 * (square - 1) * scale;
-            sections[count++] = new Biquad(
-                (1 + width * amplitude + square) * scale, middle,
-                (1 - width * amplitude + square) * scale, middle,
-                (1 - width / amplitude + square) * scale);
+            sections[count++] = Peak(band.Frequency, Math.Clamp(band.GainDb, -18, 18),
+                Math.Clamp(band.Q, 0.1, 20), sampleRate);
+        }
+
+        if (settings.GraphicEqDb is not { Length: GraphicEq.Count } gains)
+            return count;
+        var frequencies = GraphicEq.Frequencies;
+        for (int index = 0; index < gains.Length; index++)
+        {
+            if (frequencies[index] > MaxFrequencyRatio * sampleRate)
+                break;
+            double gain = gains[index];
+            if (gain == 0 || !double.IsFinite(gain))
+                continue;
+            sections[count++] = Peak(frequencies[index], Math.Clamp(gain, -GraphicEq.LimitDb, GraphicEq.LimitDb),
+                GraphicEq.Quality, sampleRate);
         }
         return count;
     }
 
+    private static Biquad Peak(double frequency, double gainDb, double quality, int sampleRate)
+    {
+        double tangent = Prewarp(frequency, sampleRate);
+        double square = tangent * tangent;
+        double width = tangent / quality;
+        double amplitude = Math.Pow(10, gainDb / 40);
+        double scale = 1 / (1 + width / amplitude + square);
+        double middle = 2 * (square - 1) * scale;
+        return new Biquad(
+            (1 + width * amplitude + square) * scale, middle,
+            (1 - width * amplitude + square) * scale, middle,
+            (1 - width / amplitude + square) * scale);
+    }
+
     private static double Prewarp(double frequency, int sampleRate)
     {
-        double cutoff = Math.Min(Math.Clamp(frequency, 20, 20000), 0.499 * sampleRate);
+        double cutoff = Math.Min(Math.Clamp(frequency, 20, 20000), MaxFrequencyRatio * sampleRate);
         return Math.Tan(Math.PI * cutoff / sampleRate);
     }
 

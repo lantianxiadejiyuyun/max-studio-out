@@ -63,12 +63,12 @@ public partial class MainWindow
         dialog.Body.Children.Add(phone);
         var row = new DockPanel { Margin = new Thickness(0, 15, 0, 0) };
         row.Children.Add(Caption("输入峰值"));
-        var reading = Caption("等待连接");
+        var reading = EditorReadout("等待连接");
         reading.MinWidth = 100;
         reading.TextAlignment = TextAlignment.Right;
         DockPanel.SetDock(reading, Dock.Right);
         row.Children.Add(reading);
-        var meter = new PeakMeter { Height = 6, RangeDb = 90, Margin = new Thickness(12, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
+        var meter = new PeakMeter { Height = 9, RangeDb = 90, Margin = new Thickness(12, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
         row.Children.Add(meter);
         dialog.Body.Children.Add(row);
         dialog.Note("待机只发送电平。开始测量或选择手机作为音源并开始输出后才传输音频。手机可随时停止。");

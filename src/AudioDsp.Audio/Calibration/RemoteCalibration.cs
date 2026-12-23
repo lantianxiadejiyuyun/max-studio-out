@@ -41,7 +41,7 @@ public static partial class DelayCalibration
 
     public static Task<SweepResult> MeasureSweepAsync(IRemoteMicrophone phone, OutputSettings output, int lowHz,
         int highHz, int levelDb, IProgress<string>? progress, IProgress<float>? microphonePeak,
-        CancellationToken cancellationToken, bool filterAmbient = true) =>
+        CancellationToken cancellationToken, bool filterAmbient = true, SweepChannel channel = SweepChannel.Stereo) =>
         RunPhoneAsync(phone, cancellationToken, async () =>
         {
             ArgumentNullException.ThrowIfNull(output);
@@ -56,7 +56,7 @@ public static partial class DelayCalibration
                     .ConfigureAwait(false);
             }
             string title = $"测量频响  ·  {lowHz}～{highHz} Hz";
-            return await RemoteSweep(phone, title, output, signal, cancellationToken, ambient, microphonePeak, progress)
+            return await RemoteSweep(phone, title, output, signal, cancellationToken, ambient, microphonePeak, progress, channel)
                 .ConfigureAwait(false);
         });
 
@@ -78,7 +78,7 @@ public static partial class DelayCalibration
 
     private static Task<SweepResult> RemoteSweep(IRemoteMicrophone phone, string title, OutputSettings route,
         SweepSignal signal, CancellationToken token, AmbientNoise? ambient, IProgress<float>? peaks,
-        IProgress<string>? progress = null)
+        IProgress<string>? progress = null, SweepChannel channel = SweepChannel.Stereo)
     {
         token.ThrowIfCancellationRequested();
         int sampleRate = phone.SampleRate;
@@ -88,11 +88,11 @@ public static partial class DelayCalibration
         int outputRate = 0;
         progress?.Report((ambient == null ? "" : $"底噪 {ambient.LevelDb:F1} dBFS  ·  ") + "即将播放对数扫频，请勿移动手机。");
         return RecordPhoneAsync(phone, title, SweepSignal.DurationMs,
-            stop => outputRate = PlayPhoneSweep(route, signal, stop), peaks, token, (recording, rate) =>
+            stop => outputRate = PlayPhoneSweep(route, signal, channel, stop), peaks, token, (recording, rate) =>
             {
                 progress?.Report("已收到手机录音，正在对齐扫频并分析频响。");
                 var cropped = RemoteAlignment.CropSweep(recording, rate, template, token);
-                try { return signal.Analyze(cropped, rate, outputRate, route, token, ambient); }
+                try { return signal.Analyze(cropped, rate, outputRate, route, token, ambient) with { Channel = channel }; }
                 finally { Array.Clear(cropped); }
             });
     }

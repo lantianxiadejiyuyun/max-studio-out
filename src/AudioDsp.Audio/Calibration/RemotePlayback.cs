@@ -6,14 +6,14 @@ namespace AudioDsp.Audio;
 
 public static partial class DelayCalibration
 {
-    private static int PlayPhoneSweep(OutputSettings route, SweepSignal signal, CancellationToken token)
+    private static int PlayPhoneSweep(OutputSettings route, SweepSignal signal, SweepChannel channel, CancellationToken token)
     {
         token.ThrowIfCancellationRequested();
         using var device = AudioDevices.Open(route.DeviceId, DataFlow.Render);
         CheckSweepDevice(device);
         CheckLevel(device, route.Name);
         using var client = device.AudioClient;
-        var output = new Output(client, signal, route);
+        var output = new Output(client, signal, route, channel);
         PlayRemote(client, output, null, null, SweepSignal.DurationMs, token);
         return output.SampleRate;
     }

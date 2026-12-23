@@ -53,7 +53,7 @@ public partial class MainWindow
             Minimum = 3, Maximum = 24, TickFrequency = 1, IsSnapToTickEnabled = true, SmallChange = 1,
             LargeChange = 3, Value = original?.ReductionDb ?? 12
         });
-        var reading = Put(row, 2, Caption(""));
+        var reading = Put(row, 2, EditorReadout(""));
         reading.TextAlignment = TextAlignment.Right;
         reading.Foreground = BrushFor("Accent");
         dialog.Note("所有输出共用同一份频谱。建议从 12 dB 开始，弱音细节变少时降低强度。关闭过滤可对比原声。");

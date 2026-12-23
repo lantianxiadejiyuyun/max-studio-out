@@ -24,13 +24,13 @@ function New-AudioDspIcon {
         $surface = [Windows.Media.DrawingVisual]::new()
         $drawing = $surface.RenderOpen()
         $drawing.PushTransform([Windows.Media.ScaleTransform]::new($size / 36.0, $size / 36.0))
-        $mint = [Windows.Media.SolidColorBrush]::new([Windows.Media.Color]::FromRgb(92,227,186))
-        $ink = [Windows.Media.SolidColorBrush]::new([Windows.Media.Color]::FromRgb(12,40,34))
-        $drawing.DrawRoundedRectangle($mint, $null, [Windows.Rect]::new(1,1,34,34), 9, 9)
+        $mint = [Windows.Media.SolidColorBrush]::new([Windows.Media.Color]::FromRgb(85,224,190))
+        $ink = [Windows.Media.SolidColorBrush]::new([Windows.Media.Color]::FromRgb(23,30,38))
+        $drawing.DrawRoundedRectangle($ink, $null, [Windows.Rect]::new(1,1,34,34), 5, 5)
         $heights = @(7,15,23,12,6)
         for ($index = 0; $index -lt $heights.Count; $index++) {
             $height = $heights[$index]
-            $drawing.DrawRoundedRectangle($ink, $null, [Windows.Rect]::new((6 + 5.25 * $index), (18 - $height/2.0), 3, $height), 1.5, 1.5)
+            $drawing.DrawRoundedRectangle($mint, $null, [Windows.Rect]::new((6 + 5.25 * $index), (18 - $height/2.0), 3, $height), 1.5, 1.5)
         }
         $drawing.Pop()
         $drawing.Close()
@@ -94,7 +94,10 @@ if (-not (Test-Path -LiteralPath $naudioLicense)) {
 }
 $manual = Join-Path $PSScriptRoot 'README.md'
 if (Test-Path -LiteralPath $manual) { Copy-Item -LiteralPath $manual -Destination $output -Force }
+$projectLicense = Join-Path $PSScriptRoot 'LICENSE'
+if (-not (Test-Path -LiteralPath $projectLicense)) { throw 'Missing LICENSE.' }
+Copy-Item -LiteralPath $projectLicense -Destination $output -Force
 $archive = Join-Path $intermediate 'AudioDSP-win-x64.zip'
-$releaseFiles = @('AudioDSP.exe', 'README.md', 'Notices') | ForEach-Object { Join-Path $output $_ }
+$releaseFiles = @('AudioDSP.exe', 'README.md', 'LICENSE', 'Notices') | ForEach-Object { Join-Path $output $_ }
 Compress-Archive -LiteralPath $releaseFiles -DestinationPath $archive -Force
 Get-FileHash -LiteralPath (Join-Path $output 'AudioDSP.exe'),$archive -Algorithm SHA256 | Format-List

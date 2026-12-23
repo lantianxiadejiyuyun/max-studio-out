@@ -15,6 +15,18 @@ async function status(page, value) {
     value, { timeout: Math.min(4500, remaining()) });
 }
 
+async function checkControls(page) {
+  for (const [width, height] of [[320, 568], [568, 320], [360, 640], [844, 390], [390, 844]]) {
+    await page.setViewportSize({width, height});
+    const visible = await page.evaluate(() => {
+      const rect = document.getElementById('action').getBoundingClientRect();
+      return document.documentElement.scrollWidth <= innerWidth && rect.height >= 44 &&
+        rect.left >= 0 && rect.right <= innerWidth && rect.top >= 0 && rect.bottom <= innerHeight;
+    });
+    assert.ok(visible, `phone controls clipped at ${width}x${height}`);
+  }
+}
+
 (async () => {
   const [image, pairingCode] = fs.readFileSync(0, 'utf8').trim().split(/\r?\n/);
   const png = PNG.sync.read(Buffer.from(image, 'base64'));
@@ -57,6 +69,7 @@ async function status(page, value) {
     assert.equal(await page.locator('#code').isVisible(), !!pairingCode);
     assert.equal(await page.locator('#action').isDisabled(), !!pairingCode);
     assert.equal(await page.evaluate(() => document.querySelector('meta[name=referrer]').content), 'same-origin');
+    await checkControls(page);
     await page.screenshot({path: resolve(artifacts, 'AudioDSP-phone.png'), fullPage:true});
     if (pairingCode) await page.locator('#code').fill(pairingCode);
     await page.reload();
@@ -71,6 +84,7 @@ async function status(page, value) {
     await status(page, '测量中');
     assert.match(await page.locator('#title').textContent(), /底噪/);
     assert.equal(await page.locator('#code').inputValue(), '');
+    await checkControls(page);
     const blocks = requests.filter(request => request.path === '/live');
     assert.ok(blocks.length >= 12);
     let previous = -1;
@@ -90,6 +104,7 @@ async function status(page, value) {
     assert.ok(session && session !== requests[0].headers['x-pair']);
     await page.reload();
     await status(page, '已暂停');
+    await checkControls(page);
     assert.equal(requests.some(request => request.path === '/resume' || request.path === '/leave'), false);
     const paused = await page.evaluate(async key => {
       const response = await fetch('/poll?peak=0', {

@@ -27,19 +27,27 @@ internal sealed class RenderWorker : WasapiWorker
 
     private readonly CaptureWorker _capture;
     private readonly object _configuration = new();
+    private readonly RealtimeSpectrumAnalyzer? _spectrum;
     private OutputSettings _settings;
     private int _bufferMs;
     private float _gain;
     private volatile Stream? _stream;
+    private volatile bool _spectrumSource;
 
-    internal RenderWorker(CaptureWorker capture, OutputSettings settings, int bufferMs, float gain)
+    internal RenderWorker(CaptureWorker capture, OutputSettings settings, int bufferMs, float gain,
+        RealtimeSpectrumAnalyzer? spectrum = null)
         : base(settings.DeviceId, false, capture)
     {
         _capture = capture;
+        _spectrum = spectrum;
         _settings = settings;
         _bufferMs = bufferMs;
         _gain = gain;
     }
+
+    internal bool ReadyForSpectrum => _stream is { Ready: true } stream && ReferenceEquals(stream.Source, _capture.Source);
+
+    internal void SetSpectrumSource(bool enabled) => _spectrumSource = enabled;
 
     internal void Configure(OutputSettings settings, int bufferMs, float gain)
     {
@@ -103,6 +111,8 @@ internal sealed class RenderWorker : WasapiWorker
 
                 var stereo = samples.AsSpan(0, available * 2);
                 PublishPeak(stream.Read(stereo, timeline.Predict(submitted)));
+                if (_spectrumSource)
+                    _spectrum?.Submit(stereo, rate);
                 var address = render.GetBuffer(available);
                 var flags = AudioClientBufferFlags.Silent;
                 try

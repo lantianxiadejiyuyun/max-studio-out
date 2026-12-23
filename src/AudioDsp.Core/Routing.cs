@@ -170,7 +170,8 @@ public static class Routing
         {
             if (route is null || string.IsNullOrWhiteSpace(route.Id) || !ids.Add(route.Id) ||
                 route.DeviceId is null || route.DeviceName is null || route.Name is null ||
-                route.Name.Length > 80 || !Enum.IsDefined(route.Channel) || route.Eq is not { Length: 6 })
+                route.Name.Length > 80 || !Enum.IsDefined(route.Channel) || route.Eq is not { Length: 6 } ||
+                route.GraphicEqDb is not { Length: GraphicEq.Count })
                 throw new InvalidDataException("预设中的输出标识、声道或均衡器数据无效。");
             CheckNumber(route.GainDb, -60, 12, "增益");
             CheckNumber(route.DelayMs, 0, 2000, "延迟");
@@ -191,6 +192,8 @@ public static class Routing
                 CheckNumber(band.GainDb, -18, 18, "均衡增益");
                 CheckNumber(band.Q, 0.1, 20, "Q 值");
             }
+            foreach (double gain in route.GraphicEqDb)
+                CheckNumber(gain, -GraphicEq.LimitDb, GraphicEq.LimitDb, "图示均衡增益");
             if (!starting || !route.Enabled)
                 continue;
             if (string.IsNullOrWhiteSpace(route.DeviceId))

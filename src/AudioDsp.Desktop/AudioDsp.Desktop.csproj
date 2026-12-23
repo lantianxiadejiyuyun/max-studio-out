@@ -8,7 +8,7 @@
     <RootNamespace>AudioDsp.Desktop</RootNamespace>
     <Product>AudioDSP</Product>
     <Description>多设备音频输出与电子分频</Description>
-    <Version>1.4.0</Version>
+    <Version>1.5.1</Version>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <ApplicationIcon Condition="'$(AudioDspIcon)' != ''">$(AudioDspIcon)</ApplicationIcon>
   </PropertyGroup>

@@ -9,8 +9,8 @@ namespace AudioDsp.Desktop;
 
 internal sealed class ToolWindow : Window
 {
-    internal readonly StackPanel Body = new();
-    internal readonly StackPanel Actions = new() { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 18, 0, 0) };
+    internal readonly StackPanel Body = new() { Margin = new Thickness(16, 2, 16, 12) };
+    private readonly WrapPanel actions = new() { HorizontalAlignment = HorizontalAlignment.Right };
 
     internal ToolWindow(Window owner, string heading, double width = 540)
     {
@@ -18,17 +18,37 @@ internal sealed class ToolWindow : Window
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
         Style = (Style)FindResource("Surface");
         Title = $"AudioDSP  ·  {heading}";
-        Width = width;
+        Width = Math.Min(width, SystemParameters.WorkArea.Width - 16);
         MaxHeight = SystemParameters.WorkArea.Height - 24;
         SizeToContent = SizeToContent.Height;
         ResizeMode = ResizeMode.NoResize;
         ShowInTaskbar = false;
-        var panel = new DockPanel { Margin = new Thickness(23, 18, 23, 20) };
-        DockPanel.SetDock(Actions, Dock.Bottom);
-        panel.Children.Add(Actions);
+        var panel = new DockPanel();
+        var title = new Border
+        {
+            Style = (Style)FindResource("StripHeader"), Padding = new Thickness(16, 10, 16, 10),
+            Child = new Border
+            {
+                BorderBrush = (System.Windows.Media.Brush)FindResource("Accent"), BorderThickness = new Thickness(3, 0, 0, 0),
+                Padding = new Thickness(10, 0, 0, 0),
+                Child = new TextBlock
+                {
+                    Text = heading, FontSize = 16, FontWeight = FontWeights.SemiBold,
+                    TextTrimming = TextTrimming.CharacterEllipsis, ToolTip = heading
+                }
+            }
+        };
+        DockPanel.SetDock(title, Dock.Top);
+        panel.Children.Add(title);
+        var footer = new Border
+        {
+            Style = (Style)FindResource("StripHeader"), Background = (System.Windows.Media.Brush)FindResource("Panel"),
+            BorderThickness = new Thickness(0, 1, 0, 0), Padding = new Thickness(9, 6, 16, 9), Child = actions
+        };
+        DockPanel.SetDock(footer, Dock.Bottom);
+        panel.Children.Add(footer);
         panel.Children.Add(new ScrollViewer { Content = Body, VerticalScrollBarVisibility = ScrollBarVisibility.Auto });
         Content = panel;
-        Body.Children.Add(new TextBlock { Text = heading, FontWeight = FontWeights.SemiBold, FontSize = 20 });
         App.DarkTitle(this);
     }
 
@@ -37,7 +57,8 @@ internal sealed class ToolWindow : Window
         var note = new TextBlock
         {
             Text = text, TextWrapping = TextWrapping.Wrap, Foreground = (System.Windows.Media.Brush)FindResource(color),
-            Margin = new Thickness(0, 10, 0, 3), LineHeight = 21
+            Margin = new Thickness(0, 8, 0, 3), LineHeight = 20,
+            FontWeight = color == "Text" ? FontWeights.SemiBold : FontWeights.Normal
         };
         Body.Children.Add(note);
         return note;
@@ -52,10 +73,10 @@ internal sealed class ToolWindow : Window
 
     internal Button ActionButton(string text, RoutedEventHandler? click = null, bool primary = false)
     {
-        var button = new Button { Content = text, Margin = new Thickness(7, 0, 0, 0), MinWidth = 77 };
+        var button = new Button { Content = text, Margin = new Thickness(7, 3, 0, 0), MinWidth = 76 };
         if (primary) button.Style = (Style)FindResource("Primary");
         if (click != null) button.Click += click;
-        Actions.Children.Add(button);
+        actions.Children.Add(button);
         return button;
     }
 }
@@ -182,6 +203,7 @@ public partial class MainWindow
             }
             preset = imported.Name;
             selected = page = 0;
+            sweepTraces.Clear();
             Commit(imported.Settings, true);
             Notify("已载入预设。请确认音源、输出设备和音量后开始播放。");
         }
@@ -214,7 +236,7 @@ public partial class MainWindow
         dialog.Note("选择任一输出，进入「同步监测」可查看各路状态。停止输出后可调节所有设备的目标缓冲。");
         dialog.Note("快捷键", "Text");
         dialog.Note("Ctrl + Enter   启动或停止       Ctrl + M   全局静音       Ctrl + S   保存预设");
-        dialog.Note("AudioDSP  1.4.0   ·   Windows x64   ·   设置和诊断日志只保存在本机");
+        dialog.Note($"AudioDSP  {typeof(App).Assembly.GetName().Version?.ToString(3)}   ·   Windows x64   ·   设置和诊断日志只保存在本机");
         dialog.ActionButton("设置与日志目录", (_, _) =>
         {
             try { Directory.CreateDirectory(SettingsStore.Root); OpenTarget(dialog, SettingsStore.Root); }
@@ -374,18 +396,18 @@ public partial class MainWindow
             Value = DelayCalibration.DefaultLevelDb(bass.IsChecked == true), IsSnapToTickEnabled = true,
             TickFrequency = 3, SmallChange = 3, LargeChange = 3, ToolTip = "每档 3 dB，向右提高音量，仅用于试听和测量"
         });
-        var value = Put(controls, 2, Caption(""));
+        var value = Put(controls, 2, EditorReadout(""));
         var down = Put(controls, 3, new Button { Content = "−3", Padding = new Thickness(2), MinHeight = 27 });
         var up = Put(controls, 4, new Button { Content = "+3", Padding = new Thickness(2), MinHeight = 27 });
         dialog.Body.Children.Add(controls);
         var monitor = new DockPanel { Margin = new Thickness(0, 12, 0, 0) };
-        var peakLabel = Caption("等待输入");
+        var peakLabel = EditorReadout("等待输入");
         peakLabel.MinWidth = 142;
         peakLabel.TextAlignment = TextAlignment.Right;
         DockPanel.SetDock(peakLabel, Dock.Right);
         monitor.Children.Add(peakLabel);
         monitor.Children.Add(Caption("麦克风电平"));
-        var meter = new PeakMeter { Height = 6, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(11, 0, 0, 0), RangeDb = 105 };
+        var meter = new PeakMeter { Height = 9, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(11, 0, 0, 0), RangeDb = 105 };
         monitor.Children.Add(meter);
         dialog.Body.Children.Add(monitor);
         var result = dialog.Note("");

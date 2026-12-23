@@ -90,13 +90,13 @@ public static partial class DelayCalibration
     }
 
     public static async Task PreviewSweepAsync(OutputSettings output, int lowHz, int highHz, int levelDb,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken, SweepChannel channel = SweepChannel.Stereo)
     {
         cancellationToken.ThrowIfCancellationRequested();
         ArgumentNullException.ThrowIfNull(output);
         ArgumentException.ThrowIfNullOrWhiteSpace(output.DeviceId);
         var signal = new SweepSignal(lowHz, highHz, levelDb);
-        await PlayPreviewAsync(output.DeviceId, client => new Output(client, signal, output),
+        await PlayPreviewAsync(output.DeviceId, client => new Output(client, signal, output, channel),
             cancellationToken, requirePhysicalOutput: true).ConfigureAwait(false);
     }
 
@@ -156,7 +156,7 @@ public static partial class DelayCalibration
 
     public static async Task<SweepResult> MeasureSweepAsync(string micId, OutputSettings output, int lowHz, int highHz,
         int levelDb, IProgress<string>? progress, IProgress<float>? microphonePeak, CancellationToken cancellationToken,
-        bool filterAmbient = true)
+        bool filterAmbient = true, SweepChannel channel = SweepChannel.Stereo)
     {
         cancellationToken.ThrowIfCancellationRequested();
         ArgumentException.ThrowIfNullOrWhiteSpace(micId);
@@ -173,14 +173,15 @@ public static partial class DelayCalibration
                 var signal = new SweepSignal(lowHz, highHz, levelDb);
                 if (filterAmbient) progress?.Report("正在采集 3 秒环境底噪，请保持安静。");
                 var ambient = filterAmbient ? MeasureAmbient(micId, microphonePeak, cancellationToken) : null;
-                return MeasureSweep(micId, output, signal, progress, microphonePeak, cancellationToken, ambient);
+                return MeasureSweep(micId, output, signal, progress, microphonePeak, cancellationToken, ambient, channel);
             }, cancellationToken).ConfigureAwait(false);
         }
         finally { Volatile.Write(ref active, 0); }
     }
 
     private static SweepResult MeasureSweep(string micId, OutputSettings output, SweepSignal signal,
-        IProgress<string>? progress, IProgress<float>? microphonePeak, CancellationToken cancellationToken, AmbientNoise? ambient)
+        IProgress<string>? progress, IProgress<float>? microphonePeak, CancellationToken cancellationToken, AmbientNoise? ambient,
+        SweepChannel channel = SweepChannel.Stereo)
     {
         progress?.Report("正在准备麦克风和扫频输出，请保持安静。");
         cancellationToken.ThrowIfCancellationRequested();
@@ -197,7 +198,7 @@ public static partial class DelayCalibration
         {
             signal.ValidateRate(capture.SampleRate);
             cancellationToken.ThrowIfCancellationRequested();
-            var playback = new Output(client, signal, output);
+            var playback = new Output(client, signal, output, channel);
             progress?.Report((ambient == null ? "" : $"底噪 {ambient.LevelDb:F1} dBFS  ·  ") + "即将播放对数扫频，请勿移动麦克风。");
             cancellationToken.ThrowIfCancellationRequested();
             try
@@ -230,7 +231,7 @@ public static partial class DelayCalibration
             progress?.Report("采集已停止，正在分析扫频响应。");
             var result = signal.Analyze(capture.MonoRecording(), capture.SampleRate, playback.SampleRate, output, cancellationToken, ambient);
             cancellationToken.ThrowIfCancellationRequested();
-            return result;
+            return result with { Channel = channel };
         }
         finally { capture.Clear(); }
     }
@@ -386,8 +387,8 @@ public static partial class DelayCalibration
         {
         }
 
-        internal Output(AudioClient client, SweepSignal signal, OutputSettings output)
-            : this(client, (rate, channels) => signal.CreateOutput(rate, channels, output), trackClock: false)
+        internal Output(AudioClient client, SweepSignal signal, OutputSettings output, SweepChannel channel = SweepChannel.Stereo)
+            : this(client, (rate, channels) => signal.CreateOutput(rate, channels, output, channel), trackClock: false)
         {
         }
 

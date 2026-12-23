@@ -136,6 +136,37 @@ internal static partial class Program
         var band = new EqBand(true, 1000, 3, 1);
         Expect(Setup, true, true, "base");
         Check(JsonSerializer.Deserialize<EngineSettings>("{}")!.Noise == null, "old presets bypass noise filter");
+        var legacyJson = JsonSerializer.Serialize(new
+        {
+            Setup.InputId,
+            Outputs = new[] { new { Flat.DeviceId, FullChain.Eq }, new { Sub.DeviceId, Sub.Eq } }
+        });
+        var legacy = JsonSerializer.Deserialize<EngineSettings>(legacyJson)!;
+        Expect(legacy, true, true, "old preset without graphic EQ");
+        Check(legacy.Outputs.All(route => route.GraphicEqDb.Length == GraphicEq.Count && route.GraphicEqDb.All(gain => gain == 0))
+            && legacy.Outputs[0].Eq.SequenceEqual(FullChain.Eq), "old preset preserves PEQ and defaults to flat graphic EQ");
+        double[] oldGains = Enumerable.Range(0, GraphicEq.LegacyCount).Select(index => index - 14.5).ToArray();
+        var oldGraphicJson = JsonSerializer.Serialize(new
+        {
+            Setup.InputId,
+            Outputs = new[] { new { Flat.DeviceId, FullChain.Eq, GraphicEqDb = oldGains }, new { Sub.DeviceId, Sub.Eq, GraphicEqDb = new double[GraphicEq.LegacyCount] } }
+        });
+        var migrated = JsonSerializer.Deserialize<EngineSettings>(oldGraphicJson)!;
+        var migratedGains = migrated.Outputs[0].GraphicEqDb;
+        Check(migratedGains.Length == GraphicEq.Count && migratedGains[0] == oldGains[0] && migratedGains[^1] == oldGains[^1] &&
+            migratedGains.Zip(migratedGains.Skip(1), (lower, upper) => upper > lower).All(value => value) &&
+            migrated.Outputs[1].GraphicEqDb.All(gain => gain == 0) &&
+            migrated.Outputs[0].Eq.SequenceEqual(FullChain.Eq), "legacy 30-band graphic EQ expands on load and keeps six PEQ bands");
+        var gains = legacy.Outputs[0].GraphicEqDb;
+        gains[0] = -12;
+        gains[16] = 3.5;
+        gains[^1] = 12;
+        Check(legacy.Outputs[1].GraphicEqDb.All(gain => gain == 0), "independent graphic EQ defaults");
+        var split = Routing.SetMode(legacy, RoutingMode.Crossover);
+        var restoredSplit = JsonSerializer.Deserialize<EngineSettings>(JsonSerializer.Serialize(split))!;
+        Expect(restoredSplit, true, true, "linked graphic EQ inclusive limits");
+        Check(restoredSplit.Outputs[0].GraphicEqDb.SequenceEqual(gains)
+            && restoredSplit.Outputs[1].GraphicEqDb.All(gain => gain == 0), "per-output graphic EQ round trip");
         foreach (int rate in new[] { 44100, 48000, 96000 })
         {
             var powers = Enumerable.Repeat(1e-8, NoiseProfile.WindowSize(rate) / 2 + 1).ToArray();
@@ -195,6 +226,10 @@ internal static partial class Program
         InvalidRoute(Flat with { Eq = Flat.Eq[..5] }, "five bands");
         InvalidRoute(Flat with { Eq = [.. Flat.Eq, band] }, "seven bands");
         InvalidRoute(WithBand(null!), "missing band");
+        InvalidRoute(Flat with { GraphicEqDb = null! }, "null graphic EQ");
+        InvalidRoute(Flat with { GraphicEqDb = [] }, "empty graphic EQ");
+        InvalidRoute(Flat with { GraphicEqDb = gains[..^1] }, "short graphic EQ");
+        InvalidRoute(Flat with { GraphicEqDb = [.. gains, 0] }, "long graphic EQ");
         foreach (int slope in new[] { 0, 6, 18, 30, 60 })
             InvalidRoute(Flat with { HighPass = Flat.HighPass with { Slope = slope } }, $"invalid LR slope {slope}");
         InvalidRoute(Flat with { LowPass = new(true, 80, 30, FilterType.Butterworth) }, "invalid BW slope");
@@ -214,6 +249,8 @@ internal static partial class Program
         foreach (double value in Bad(0, 2000)) InvalidRoute(Flat with { DelayMs = value }, "delay");
         foreach (double value in Bad(-18, 18)) InvalidRoute(WithBand(band with { GainDb = value }), "PEQ gain");
         foreach (double value in Bad(0.1, 20)) InvalidRoute(WithBand(band with { Q = value }), "PEQ Q");
+        foreach (double value in Bad(-12, 12))
+            InvalidRoute(Flat with { GraphicEqDb = [.. gains[..^1], value] }, $"graphic EQ gain {value}");
         Expect(Setup with { InputId = " " }, true, false, "no input");
         Expect(Setup with { Outputs = [Flat with { DeviceId = "" }] }, true, false, "unbound");
         Expect(Setup with { Outputs = [Flat with { Enabled = false }] }, true, false, "all disabled");

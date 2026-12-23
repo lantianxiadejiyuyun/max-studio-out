@@ -92,6 +92,26 @@ public partial class MainWindow : Window
         Activate();
     }
 
+    private void MasterHeaderResized(object sender, SizeChangedEventArgs args)
+    {
+        MasterTag.Visibility = args.NewSize.Width < 327 ? Visibility.Collapsed : Visibility.Visible;
+    }
+
+    private void ResetSplit(object sender, MouseButtonEventArgs args)
+    {
+        if (sender is GridSplitter { ResizeDirection: GridResizeDirection.Rows })
+        {
+            PlotRow.Height = new GridLength(1, GridUnitType.Star);
+            OutputRow.Height = new GridLength(1.22, GridUnitType.Star);
+        }
+        else
+        {
+            RoutesColumn.Width = new GridLength(0.335, GridUnitType.Star);
+            EditorColumn.Width = new GridLength(0.665, GridUnitType.Star);
+        }
+        args.Handled = true;
+    }
+
     private void InitializeSession()
     {
         Session? saved = null;
@@ -132,19 +152,17 @@ public partial class MainWindow : Window
             bool live = running && status.Running && activeCount > 0;
             bool muted = Routing.Master(settings, TrackedVolume).Muted;
             RunState.Text = !running ? "待机" : muted ? "已静音" : live ? $"运行中 · {activeCount} 路" : "等待设备";
-            StatusLight.Fill = BrushFor(!running ? "Dim" : muted || !live ? "Amber" : "Accent");
+            RunState.Foreground = StatusLight.Fill = BrushFor(!running ? "Dim" : muted || !live ? "Amber" : "Accent");
             Run.Content = running ? "停止输出" : "开始输出";
             Run.Background = BrushFor(running ? "Raised" : "Accent");
             Run.Foreground = BrushFor(running ? "Text" : "Base");
             Source.IsEnabled = !running;
             UseCable.IsEnabled = !running;
         }
-        InputMeter.SetPeak(running ? status.InputPeak : settings.InputId == Routing.PhoneId ? phone.Connected?.Status.Peak ?? 0 : 0);
-        for (int index = 0; index < tiles.Count; index++)
-        {
-            string id = settings.Outputs[index].Id;
-            tiles[index].ShowStatus(running ? status.Routes.FirstOrDefault(route => route.Id == id) : null);
-        }
+        DisplayMeters(running && status.Running ? status.InputPeak :
+            settings.InputId == Routing.PhoneId ? phone.Connected?.Status.Peak : null, running ? status.Routes : []);
+        if (page == 1)
+            UpdateRealtimeSpectrum(status);
         if (page == 2)
             UpdateDiagnostics(status);
         if (Environment.TickCount64 < noticeUntil) return;
@@ -163,6 +181,19 @@ public partial class MainWindow : Window
             Routing.IsCable(CurrentSource) ? "虚拟声卡已连接。播放器选 CABLE Input，AudioDSP 接收 CABLE Output。" :
             "正在使用录音端。请关闭系统侦听，避免重复播放。");
         SetNotice(info, host.DeviceError != null || unavailable || running && (problem != null || clipped) || CurrentSource == null);
+    }
+
+    private void DisplayMeters(double? inputPeak, RouteStatus[] routes)
+    {
+        if (inputPeak.HasValue) InputMeter.SetPeak(inputPeak.Value);
+        else InputMeter.Reset();
+        InputPeak.Text = PeakMeter.Reading(inputPeak);
+        InputPeak.Foreground = BrushFor(inputPeak >= 1 ? "Red" : inputPeak >= 0.5 ? "Amber" : inputPeak > 0 ? "Accent" : "Dim");
+        for (int index = 0; index < tiles.Count; index++)
+        {
+            string id = settings.Outputs[index].Id;
+            tiles[index].ShowStatus(routes.FirstOrDefault(route => route.Id == id));
+        }
     }
 
     private void SetNotice(string text, bool warning)
@@ -196,7 +227,7 @@ public partial class MainWindow : Window
         UseCable.Visibility = Available.Any(Routing.IsCable) && (input == null || !Routing.IsCable(input))
             ? Visibility.Visible : Visibility.Collapsed;
         UseCable.IsEnabled = Source.IsEnabled;
-        InputFormat.Text = input == null ? "未连接" : $"{input.SampleRate / 1000d:0.#} kHz  ·  {input.Channels} ch";
+        InputFormat.Text = input == null ? "未连接" : $"{input.SampleRate / 1000d:0.#} kHz · {input.Channels} ch";
         UpdateNoiseButton();
         Master.Value = settings.MasterDb;
         BindSourceVolume();
@@ -206,9 +237,8 @@ public partial class MainWindow : Window
         Crossover.IsChecked = settings.Mode == RoutingMode.Crossover;
         Custom.IsChecked = settings.Mode == RoutingMode.Custom;
         BottomInfo.Text = $"WASAPI   ·   缓冲 {settings.BufferMs} ms";
-        RouteCount.Text = $"输出设备   {settings.Outputs.Length:00}";
+        RouteCount.Text = $"{settings.Outputs.Count(output => output.Enabled)}/{settings.Outputs.Length}";
         Routes.Children.Clear();
-        Legend.Children.Clear();
         tiles.Clear();
         for (int index = 0; index < settings.Outputs.Length; index++)
         {
@@ -222,21 +252,51 @@ public partial class MainWindow : Window
             });
             tiles.Add(tile);
             Routes.Children.Add(tile);
-            if (index < 4)
-            {
-                var item = new TextBlock
-                {
-                    Text = $"●  {output.Name}", MaxWidth = 94, TextTrimming = TextTrimming.CharacterEllipsis, FontSize = 12,
-                    Foreground = ResponsePlot.ColorFor(slot), Margin = new Thickness(0, 0, 16, 0), Cursor = Cursors.Hand
-                };
-                item.MouseLeftButtonDown += (_, _) => SelectRoute(slot);
-                Legend.Children.Add(item);
-            }
         }
-        if (tiles.Count > 4)
-            Legend.Children.Add(new TextBlock { Text = $"+{tiles.Count - 4}", Foreground = BrushFor("Dim") });
         SelectRoute(selected);
         loading = false;
+    }
+
+    private void BuildLegend()
+    {
+        Legend.Children.Clear();
+        const int limit = 4;
+        bool solo = settings.Outputs.Any(output => output.Enabled && output.Solo);
+        for (int index = 0; index < Math.Min(limit, settings.Outputs.Length); index++)
+        {
+            int slot = index == limit - 1 ? Math.Max(selected, index) : index;
+            var output = settings.Outputs[slot];
+            var color = ResponsePlot.ColorFor(slot);
+            var label = new DockPanel();
+            label.Children.Add(new Border
+            {
+                Background = color, Width = 12, Height = slot == selected ? 3 : 2, Margin = new Thickness(0, 0, 4, 0)
+            });
+            label.Children.Add(new TextBlock
+            {
+                Text = output.Name, FontSize = 12, TextTrimming = TextTrimming.CharacterEllipsis,
+                Foreground = slot == selected ? color : BrushFor("Text")
+            });
+            var button = new Button
+            {
+                Style = (Style)FindResource("ToolButton"), Content = label, ToolTip = $"选择 {output.Name}  ·  {output.DeviceName}",
+                Padding = new Thickness(4, 2, 4, 2), MaxWidth = 104, MinHeight = 24,
+                Opacity = output.Enabled && !output.Muted && (!solo || output.Solo) ? 1 : 0.6,
+                Background = slot == selected ? BrushFor("Field") : Brushes.Transparent
+            };
+            button.Click += (_, _) =>
+            {
+                SelectRoute(slot);
+                tiles[slot].BringIntoView();
+            };
+            Legend.Children.Add(button);
+        }
+        if (tiles.Count > limit)
+            Legend.Children.Add(new TextBlock
+            {
+                Text = $"+{tiles.Count - limit}", Style = (Style)FindResource("Readout"), Margin = new Thickness(8, 0, 0, 0),
+                ToolTip = "其余通道可在输出设备列表中选择"
+            });
     }
 
     private static void FillSelector(ComboBox control, List<Choice> choices, string id, string name)
@@ -254,9 +314,12 @@ public partial class MainWindow : Window
         loading = true;
         selected = index;
         var route = Current;
+        var color = ResponsePlot.ColorFor(index);
+        RouteStripe.Background = RouteIndex.Foreground = FilterPage.BorderBrush = EqPage.BorderBrush = SyncPage.BorderBrush = color;
+        RouteIndex.Text = $"OUT {index + 1:00}";
         RouteName.Text = route.Name;
         var targets = Available.Where(device => Routing.CanOutput(settings, device))
-            .Select(device => new Choice(device.Id, device.Name, $"{(device.IsUsb ? "USB  ·  " : "")}{device.Name}  ·  {device.SampleRate / 1000d:0.#}k"))
+            .Select(device => new Choice(device.Id, device.Name, $"{(device.IsUsb ? "USB  ·  " : "")}{device.Name}  ·  {device.SampleRate / 1000d:0.#} kHz"))
             .ToList();
         FillSelector(Destination, targets, route.DeviceId, route.DeviceName);
         OutputVolume.BindDevice(targets.FirstOrDefault(choice => choice.Id == route.DeviceId)?.Id);
@@ -267,6 +330,7 @@ public partial class MainWindow : Window
         RouteSolo.IsChecked = route.Solo;
         RouteSolo.IsEnabled = route.Enabled;
         RouteInvert.IsChecked = route.Invert;
+        BuildLegend();
         UpdateTiles();
         BuildEditor();
         loading = wasLoading;
@@ -394,8 +458,11 @@ public partial class MainWindow : Window
     private void RemoveRoute(object sender, RoutedEventArgs args)
     {
         if (settings.Outputs.Length < 2) return;
+        string removedId = Current.Id;
         var mode = settings.Mode == RoutingMode.Crossover && selected < 2 ? RoutingMode.Custom : settings.Mode;
-        Commit(settings with { Outputs = settings.Outputs.Where(route => route.Id != Current.Id).ToArray(), Mode = mode }, true);
+        if (Commit(settings with { Outputs = settings.Outputs.Where(route => route.Id != removedId).ToArray(), Mode = mode }, true))
+            foreach (var key in sweepTraces.Keys.Where(key => key.RouteId == removedId).ToArray())
+                sweepTraces.Remove(key);
     }
 
     private void MoveRoute(object sender, RoutedEventArgs args)
@@ -418,6 +485,7 @@ public partial class MainWindow : Window
     private void RouteSwitch(object sender, RoutedEventArgs args)
     {
         UpdateCurrent(Current with { Muted = RouteMute.IsChecked == true, Solo = RouteSolo.IsChecked == true, Invert = RouteInvert.IsChecked == true });
+        BuildLegend();
     }
 
     private void MasterChanged(object sender, RoutedPropertyChangedEventArgs<double> args)

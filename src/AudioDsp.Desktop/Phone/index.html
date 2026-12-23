@@ -10,15 +10,19 @@
   <style>
     :root {
       color-scheme: dark;
-      --mint: #5ce3ba;
-      --dim: #a0aabc;
-      --line: #303641;
-      --amber: #f6bc78;
-      --red: #ff9094;
+      --mint: #55e0be;
+      --dim: #a6b5c6;
+      --line: #35404d;
+      --panel: #1b2129;
+      --strip: #222a34;
+      --screen: #0c1219;
+      --amber: #ffb65c;
+      --red: #ff777d;
+      --digits: ui-monospace, "SFMono-Regular", Consolas, "Liberation Mono", monospace;
       font: 15px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC",
             "Microsoft YaHei UI", sans-serif;
       background: #101318;
-      color: #f0f3f7;
+      color: #e7edf4;
       -webkit-text-size-adjust: 100%;
     }
     * { box-sizing: border-box; }
@@ -26,32 +30,31 @@
       margin: 0;
       min-height: 100vh;
       min-height: 100svh;
-      padding: max(20px, env(safe-area-inset-top)) max(18px, env(safe-area-inset-right))
-               max(20px, env(safe-area-inset-bottom)) max(18px, env(safe-area-inset-left));
-      background: radial-gradient(ellipse at 56% 0, #16302e70, transparent 60%);
+      padding: max(16px, env(safe-area-inset-top)) max(14px, env(safe-area-inset-right))
+               max(16px, env(safe-area-inset-bottom)) max(14px, env(safe-area-inset-left));
     }
-    main { max-width: 430px; margin: auto; }
+    main { max-width: 480px; margin: auto; }
     header, .row, .brand, #status, button, .privacy {
       display: flex;
       align-items: center;
     }
-    header, .row { justify-content: space-between; gap: 12px; }
-    .brand { font-size: 19px; font-weight: 650; letter-spacing: -.5px; gap: 10px; }
-    .brand svg { background: var(--mint); border-radius: 9px; padding: 6px; color: #102720; }
+    header { gap: 12px; border-bottom: 1px solid var(--line); padding-bottom: 14px; }
+    .row { justify-content: space-between; gap: 12px; }
+    .brand { font-size: 19px; font-weight: 650; letter-spacing: -.5px; gap: 8px; }
+    .brand svg { color: var(--mint); width: 25px; height: 25px; }
     #status {
       gap: 7px;
-      padding: 5px 11px;
+      margin-left: auto;
       color: var(--dim);
-      border-radius: 20px;
-      background: #ffffff0a;
       font-size: 13px;
+      white-space: nowrap;
     }
     #status::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
-    #status[data-tone="live"] { color: var(--mint); background: #5ce3ba12; }
+    #status[data-tone="live"] { color: var(--mint); }
     #status[data-tone="error"], [data-tone="error"] #title { color: var(--red); }
-    h1 { margin: clamp(18px, 4vh, 42px) 0 5px; font-size: clamp(26px, 7vw, 31px); line-height: 1.35; }
+    h1 { margin: 0; border-left: 1px solid var(--line); padding-left: 12px; font-size: 15px; font-weight: 550; }
     p, dl, dd { margin: 0; }
-    #hint { color: #bdc6d2; font-size: 14px; }
+    #hint { margin: 13px 0 0; color: #bdc6d2; font-size: 14px; }
     [hidden] { display: none; }
     #pairing { margin-top: 15px; font-size: 14px; }
     #code {
@@ -59,35 +62,40 @@
       width: 100%;
       margin-top: 6px;
       padding: 9px;
-      background: #191d24;
+      background: var(--screen);
       color: var(--mint);
       border: 1px solid var(--line);
-      border-radius: 12px;
+      border-radius: 3px;
       text-align: center;
-      font: 600 22px/1.4 monospace;
+      font: 600 22px/1.4 var(--digits);
       letter-spacing: .32em;
     }
     #code:focus-visible { outline: 2px solid var(--mint); }
     .panel {
-      margin: clamp(16px, 3vh, 28px) 0 12px;
+      margin: 14px 0 10px;
       border: 1px solid var(--line);
-      border-radius: 24px;
+      border-radius: 4px;
       overflow: hidden;
-      box-shadow: 0 15px 38px #0002;
-      background: radial-gradient(ellipse at 50% 60%, #20353088, transparent 65%), #191d24;
+      background: var(--screen);
     }
-    .reading { padding: 18px 20px 0; font-weight: 600; }
+    .reading {
+      padding: 10px 14px;
+      font-weight: 600;
+      background: var(--strip);
+      border-bottom: 1px solid var(--line);
+    }
+    .reading b { font: 700 14px var(--digits); margin-right: 8px; color: var(--mint); }
     .format, #time, .scale { color: var(--dim); font-size: 13px; font-weight: 400; }
-    .format, #time, #level { font-variant-numeric: tabular-nums; }
-    .meter { position: relative; width: 100%; max-width: 365px; margin: 0 auto; }
+    .format, #time, #level, .unit, .scale { font-family: var(--digits); font-variant-numeric: tabular-nums; }
+    .meter { position: relative; width: 100%; max-width: 402px; margin: 10px auto 0; }
     .meter svg { display: block; width: 100%; }
     .scale { fill: currentColor; text-anchor: middle; }
-    .arc { stroke-width: 16; fill: none; stroke-dasharray: 1.13 .87; }
+    .arc { stroke-width: 15; fill: none; stroke-dasharray: 1.42 .58; }
     #needle { transform-origin: 180px 166px; transform: rotate(-90deg); }
     .value { position: absolute; inset: auto 0 12% 0; text-align: center; color: var(--mint); }
-    #level { font-size: clamp(40px, 12vw, 54px); line-height: 1.12; font-weight: 550; letter-spacing: -2px; }
+    #level { font-size: clamp(36px, 12vw, 54px); line-height: 1.12; font-weight: 600; letter-spacing: -2px; }
     .unit { display: block; margin-top: 3px; color: #b6c6c9; font-size: 13px; letter-spacing: 1px; }
-    .progress { padding: 16px 20px 18px; background: #11151c88; border-top: 1px solid var(--line); }
+    .progress { padding: 13px 14px; background: var(--panel); border-top: 1px solid var(--line); }
     #title { overflow-wrap: anywhere; font-weight: 600; }
     #time { flex-shrink: 0; }
     .steps { display: flex; gap: 6px; margin-top: 13px; font-size: 12px; color: var(--dim); }
@@ -100,10 +108,10 @@
     dl {
       display: grid;
       grid-template-columns: repeat(3, 1fr);
-      background: #191d24;
+      background: var(--panel);
       border: 1px solid var(--line);
-      border-radius: 18px;
-      padding: 14px 0;
+      border-radius: 4px;
+      padding: 12px 0;
       text-align: center;
     }
     dl div + div { border-left: 1px solid var(--line); }
@@ -113,16 +121,16 @@
     dd[data-state="1"], dd[data-state="2"] { color: var(--amber); }
     button {
       width: 100%;
-      min-height: 54px;
-      margin: clamp(18px, 3vh, 28px) 0 12px;
+      min-height: 50px;
+      margin: 16px 0 12px;
       justify-content: center;
       gap: 9px;
       background: var(--mint);
       color: #08241a;
       font: inherit;
-      font-size: 17px;
+      font-size: 16px;
       font-weight: 650;
-      border-radius: 16px;
+      border-radius: 4px;
       border: 1px solid transparent;
       cursor: pointer;
       touch-action: manipulation;
@@ -130,21 +138,58 @@
     }
     button:focus-visible { outline: 3px solid white; outline-offset: 4px; }
     button:active { filter: brightness(.85); }
-    button:disabled { color: var(--dim); background: #252b35; cursor: default; }
-    button.running { background: #332228; border-color: #683d45; color: var(--red); }
+    button:disabled { color: var(--dim); background: #28313c; cursor: default; }
+    button.running { background: #49252d; border-color: #ae4a53; color: #ff9a9f; }
     #disconnect { background: transparent; color: var(--red); min-height: 40px; margin-top: 0; font-size: 14px; }
     button.running .mic, button:not(.running) .stop, button:disabled svg { display: none; }
-    .privacy { justify-content: center; gap: 6px; color: var(--dim); font-size: 12px; }
-    .privacy svg { flex: none; }
+    .privacy { align-items: flex-start; gap: 7px; color: var(--dim); font-size: 12px; }
+    .privacy svg { flex: none; margin-top: 2px; }
+    @media (max-width: 355px) {
+      header { gap: 8px; }
+      .brand { font-size: 16px; gap: 5px; }
+      h1 { font-size: 14px; padding-left: 8px; }
+      #status { gap: 5px; font-size: 12px; }
+    }
     @media (max-height: 710px) {
       body { padding-top: max(12px, env(safe-area-inset-top)); }
-      h1 { margin-top: 13px; }
-      .panel { margin-top: 12px; }
-      .meter { max-width: 295px; }
+      header { padding-bottom: 9px; }
+      #hint, .panel { margin-top: 10px; }
+      .meter { max-width: 294px; }
       #level { font-size: 40px; }
       .reading, .progress, dl { padding-top: 11px; }
       .progress, dl { padding-bottom: 11px; }
       button { margin: 14px 0 9px; }
+    }
+    @media (max-height: 760px) and (orientation: portrait) {
+      #pairing:not([hidden]) + .panel .reading, #pairing:not([hidden]) + .panel .meter { display: none; }
+      #pairing:not([hidden]) + .panel .progress { border-top: 0; }
+    }
+    @media (min-width: 540px) and (orientation: landscape) {
+      main { max-width: 920px; display: grid; grid-template-columns: minmax(0, 1.12fr) minmax(0, 1fr); column-gap: 16px; align-items: start; }
+      header, #hint { grid-column: 1 / -1; }
+      #hint { margin-bottom: 10px; }
+      .panel { grid-column: 1; grid-row: 3 / span 5; margin: 0; }
+      #pairing, dl, button, .privacy { grid-column: 2; }
+      #pairing { margin: 0 0 10px; }
+      .meter { max-width: clamp(220px, 64vh, 375px); margin-top: 4px; }
+      #level { font-size: clamp(30px, 9vh, 46px); }
+    }
+    @media (max-height: 600px) {
+      .reading, .progress { padding: 7px 10px; }
+      .steps { margin-top: 8px; }
+      dl { padding: 7px 0; }
+      button { margin-top: 10px; }
+    }
+    @media (max-height: 600px) and (orientation: portrait) {
+      .meter { max-width: 254px; }
+      #level { font-size: 34px; }
+    }
+    @media (min-width: 540px) and (max-height: 370px) {
+      header { padding-bottom: 5px; }
+      #hint { margin: 6px 0; font-size: 13px; }
+      #code { padding: 6px; }
+      .meter { max-width: 208px; }
+      #level { font-size: 28px; }
     }
   </style>
   <script defer src="/phone.js"></script>
@@ -158,9 +203,9 @@
         </svg>
         AudioDSP
       </div>
+      <h1>手机麦克风</h1>
       <span id="status">待授权</span>
     </header>
-    <h1>手机麦克风</h1>
     <p id="hint">请保持页面在前台。校准时请将手机固定在听音位。</p>
     <div id="pairing" hidden>
       <label for="code">电脑显示的 8 位配对码</label>
@@ -169,23 +214,27 @@
     </div>
     <section class="panel" aria-label="输入电平与采集状态">
       <div class="row reading">
-        <span>输入峰值</span>
+        <span><b aria-hidden="true">IN</b>输入峰值</span>
         <span class="format"><span id="rate">— Hz</span> · 单声道</span>
       </div>
       <div class="meter">
         <svg viewBox="0 0 360 205" aria-hidden="true">
           <defs>
             <linearGradient id="range">
-              <stop stop-color="#49cdaa"/>
-              <stop offset=".90" stop-color="#7af7cb"/>
-              <stop offset=".97" stop-color="#f6bc78"/>
-              <stop offset="1" stop-color="#ff797e"/>
+              <stop stop-color="#41beab"/>
+              <stop offset=".976" stop-color="#55e0be"/>
+              <stop offset=".976" stop-color="#ffb65c"/>
+              <stop offset=".999" stop-color="#ffb65c"/>
+              <stop offset="1" stop-color="#ff777d"/>
             </linearGradient>
             <clipPath id="mask"><path id="sector" d="M180 166H0Z"/></clipPath>
           </defs>
-          <path class="arc" d="M54 166a126 126 0 0 1 252 0" pathLength="120" stroke="#39434a"/>
+          <path class="arc" d="M54 166a126 126 0 0 1 252 0" pathLength="120" stroke="#344354"/>
           <path class="arc" d="M54 166a126 126 0 0 1 252 0" pathLength="120" stroke="url(#range)" clip-path="url(#mask)"/>
-          <path d="M67 166a113 113 0 0 1 226 0" fill="none" stroke="#405056"/>
+          <path d="M68 166a112 112 0 0 1 224 0" fill="none" stroke="#425265"/>
+          <path d="M68 166h8 M83 110l7 4 M124 69l4 7 M180 54v8 M236 69l-4 7 M277 110l-7 4 M292 166h-8" stroke="#a6b5c6" stroke-width="1.5"/>
+          <path d="M286.5 131.4a112 112 0 0 1 5.35 28.74" fill="none" stroke="#ffb65c" stroke-width="2"/>
+          <path d="M291.85 160.14a112 112 0 0 1 .15 5.86" fill="none" stroke="#ff777d" stroke-width="2"/>
           <g class="scale">
             <text x="26" y="170">−60</text><text x="47" y="94">−50</text>
             <text x="103" y="39">−40</text><text x="180" y="19">−30</text>

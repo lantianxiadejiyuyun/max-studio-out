@@ -2,6 +2,7 @@ using System.Reflection;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
+using System.Windows.Input;
 using System.Windows.Threading;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
@@ -82,6 +83,32 @@ internal static class Program
         static void Check(bool value, string reason)
         {
             if(!value) throw new InvalidOperationException(reason);
+        }
+        static void PressKey(FrameworkElement target, Key key)
+        {
+            var args = new KeyEventArgs(Keyboard.PrimaryDevice, PresentationSource.FromVisual(target), Environment.TickCount, key)
+            {
+                RoutedEvent = Keyboard.KeyDownEvent
+            };
+            target.RaiseEvent(args);
+            target.UpdateLayout();
+            Check(args.Handled, $"unhandled key {key} in {target.GetType().Name}");
+        }
+        void CheckWorkspace()
+        {
+            window.UpdateLayout();
+            var editor = (Grid)window.FindName("Editor");
+            var workspace = (ScrollViewer)window.FindName("Workspace");
+            Check(editor.ActualWidth >= 540 && editor.ActualHeight >= 208,
+                $"DSP editor space {editor.ActualWidth} x {editor.ActualHeight}");
+            Check(workspace.ScrollableWidth == 0, "workspace scrolls horizontally");
+            foreach (var id in new[] { "Run", "Panic", "Loudness", "MasterValue", "InputFormat", "PhoneButton", "GraphicEqButton",
+                "ShowSum", "Mirror", "Custom", "Crossover", "FilterPage", "EqPage", "SyncPage", "RouteMute", "RouteSolo", "RouteInvert", "Remove" })
+            {
+                var item = (FrameworkElement)window.FindName(id);
+                double left = item.TranslatePoint(new Point(), window).X;
+                Check(item.IsVisible && item.ActualWidth > 0 && left >= 0 && left + item.ActualWidth <= window.ActualWidth, $"clipped {id}");
+            }
         }
         static IEnumerable<DependencyObject> Children(DependencyObject parent)
         {
@@ -200,6 +227,30 @@ internal static class Program
                     windowsVolume.Content.ToString()!.Contains('%'), "read Windows volume");
                 Console.WriteLine($"Monitoring {windowsVolume.ToolTip} {windowsVolume.Content}");
                 Capture("home");
+                CheckWorkspace();
+                Check(((TextBlock)window.FindName("InputPeak")).Text == "— dBFS", "idle input meter");
+                Check(((TextBlock)window.FindName("RouteCount")).Text == "2/2", "enabled channel count");
+                var legend = (Panel)window.FindName("Legend");
+                ((Button)legend.Children[1]).RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+                Check(((TextBlock)window.FindName("RouteIndex")).Text == "OUT 02", "switch channel by legend");
+                Call("SelectRoute",0);
+                var splitters = Children(window).OfType<GridSplitter>().ToArray();
+                foreach (var splitter in splitters)
+                {
+                    bool rows = splitter.ResizeDirection == GridResizeDirection.Rows;
+                    double Extent() => rows ? ((RowDefinition)window.FindName("PlotRow")).ActualHeight :
+                        ((ColumnDefinition)window.FindName("RoutesColumn")).ActualWidth;
+                    double originalExtent = Extent();
+                    PressKey(splitter, rows ? Key.Up : Key.Right);
+                    Check(Math.Abs(Extent() - originalExtent) > 1, "splitter keyboard resize");
+                    splitter.RaiseEvent(new MouseButtonEventArgs(Mouse.PrimaryDevice, Environment.TickCount, MouseButton.Left)
+                    {
+                        RoutedEvent = Control.MouseDoubleClickEvent
+                    });
+                    window.UpdateLayout();
+                    Check(Math.Abs(Extent() - originalExtent) < 1, "splitter reset");
+                }
+                Check(splitters.Length == 2, "both splitters tested");
                 Check(!Read().Loopback && Read().InputName.Contains("CABLE Output"), "virtual default");
                 var volumeDevices = Routing.VolumeSources(initial, AudioEngine.Enumerate());
                 Check(volumeDevices.Length == 3 && volumeDevices[0].Name.Contains("CABLE Input") &&
@@ -299,7 +350,8 @@ internal static class Program
                     var undo = Find("还原 EQ");
                     var ambient = Children(child).OfType<CheckBox>().Single();
                     Check(ambient.IsChecked == true, "sweep ambient enabled");
-                    Check(picks.Length == 3 && picks[0].Items.Count == 2 && picks[1].SelectedIndex == -1 && picks[2].Items.Count == 5,"sweep source");
+                    Check(picks.Length == 4 && picks[0].Items.Count == 2 && picks[1].SelectedIndex == -1 &&
+                        picks[2].Items.Count == 5 && picks[3].Items.Count == 3,"sweep source");
                     Check(picks[1].Items.Cast<DeviceInfo>().All(device=>device.IsInput && !Routing.IsCable(device)), "mic type");
                     Check(preview.IsEnabled && !measure.IsEnabled && !apply.IsEnabled && !undo.IsEnabled && !Find("测试麦克风").IsEnabled,"sweep defaults");
                     Check(volume.Value == -36 && volume.Maximum == -18 && volume.Minimum == -54, "sweep levels");
@@ -319,7 +371,8 @@ internal static class Program
                     volume.Value = -21;
                     picks[0].SelectedIndex = 1;
                     int micRate = ((DeviceInfo)picks[1].SelectedItem).SampleRate;
-                    Check(volume.Value == -36 && picks[2].SelectedIndex == 0 && fields[0].Text == "80" && int.Parse(fields[1].Text) == Math.Min(16000,Math.Floor(micRate*0.46)), "reset on route switch");
+                    Check(volume.Value == -36 && picks[2].SelectedIndex == 0 && fields[0].Text == "80" &&
+                        int.Parse(fields[1].Text) == Math.Min(16000,Math.Floor(micRate*0.46)), "reset on route switch");
                     Capture("sweep-selected",child);
 #if MOCK_CALIBRATION
                     void Press(Button button) => button.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
@@ -330,6 +383,36 @@ internal static class Program
                     Check(apply.IsEnabled && !undo.IsEnabled,"mock suggestions");
                     Check(Children(child).OfType<TextBlock>().Any(text => text.Text.Contains("-64.7")), "sweep noise displayed");
                     Capture("sweep-simulated",child);
+                    var chart = Children(child).OfType<GraphicEqPlot>().Single();
+                    var details = Find("频响详情");
+                    Check(chart.IsVisible && details.IsVisible && chart.ActualWidth >= 970, "graphic EQ is visible after sweep");
+                    Press(details);
+                    Capture("sweep-detail", child);
+                    Check(!chart.IsVisible && Children(child).OfType<CalibrationPlot>().Single().IsVisible, "full sweep detail");
+                    Press(details);
+                    chart.SetBand(10, -4.5);
+                    chart.SetBand(16, 1.25);
+                    chart.SetBand(24, 99);
+                    chart.SetBand(0, double.NaN);
+                    Check(Read().Outputs[1].GraphicEqDb[10] == -4.5 && Read().Outputs[1].GraphicEqDb[16] == 1.2 &&
+                        Read().Outputs[1].GraphicEqDb[24] == 12 && Read().Outputs[1].GraphicEqDb[0] == 0,
+                        "manual gain, decimal step, range limit and invalid input");
+                    Check(!apply.IsEnabled && undo.IsEnabled && Read().Outputs[0] == baseline.Outputs[0] &&
+                        Read().Outputs[1].Eq == baseline.Outputs[1].Eq && baseline.Outputs[1].GraphicEqDb.All(db => db == 0),
+                        "graphic EQ invalidates stale recommendations and isolates the selected output");
+                    chart.SetBand(24, -1);
+                    chart.SetBand(20, -3);
+                    chart.SetBand(19, -1.5);
+                    chart.SetBand(11, -2.1);
+                    chart.SetBand(9, -2.3);
+                    Check(Children(child).OfType<TextBlock>().Any(text => text.Text.Contains("实测") && text.Text.Contains("预测")),
+                        "readout survives EQ edits");
+                    Capture("sweep-tuning", child);
+                    Press(Find("60 段归零"));
+                    Check(Read().Outputs[1].GraphicEqDb.All(db => db == 0), "flat graphic EQ");
+                    Press(undo);
+                    Check(!undo.IsEnabled && Read().Outputs.SequenceEqual(baseline.Outputs), "undo restores untouched EQ arrays");
+                    Press(measure);
                     ambient.IsChecked = false;
                     ambient.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
                     Check(!apply.IsEnabled, "reset sweep on noise toggle");
@@ -344,6 +427,8 @@ internal static class Program
                     var updated = Read();
                     Check(updated.Outputs[0] == baseline.Outputs[0] && updated.Outputs[1].Eq[0].Enabled &&
                         (updated.Outputs[1] with { Eq = baseline.Outputs[1].Eq }) == baseline.Outputs[1], "isolated apply");
+                    chart.SetBand(16, -3.4);
+                    Check(Read().Outputs[1].GraphicEqDb[16] == -3.4 && Read().Outputs[1].Eq[0].Enabled, "manual tuning retains automatic PEQ");
                     picks[0].SelectedIndex = 0;
                     Check(!undo.IsEnabled,"other route cannot undo");
                     picks[0].SelectedIndex = 1;
@@ -352,6 +437,38 @@ internal static class Program
 #endif
                 });
                 Console.WriteLine("Sweep range, levels, no automatic input, route switch, disabled apply passed");
+#if MOCK_CALIBRATION
+                TestDialog("OpenGraphicEq", "graphic-eq", child =>
+                {
+                    var before = Read();
+                    var chart = Children(child).OfType<GraphicEqPlot>().Single();
+                    Button Find(string title) => Children(child).OfType<Button>().Single(button => Equals(button.Content, title));
+                    Check(Find("频响详情").IsVisible && !Find("还原调音").IsEnabled, "last sweep available outside calibration");
+                    chart.SetBand(0, -2);
+                    chart.SetBand(29, 1.1);
+                    Check(Read().Outputs[1].GraphicEqDb[0] == -2 && Read().Outputs[1].GraphicEqDb[29] == 1.1, "first and last band");
+                    var path = Path.GetFullPath(".tools/ui-check/eq-test.json");
+                    SettingsStore.Export(path, Read());
+                    var saved = SettingsStore.Import(path).Settings;
+                    Check(saved.Outputs[1].GraphicEqDb.SequenceEqual(Read().Outputs[1].GraphicEqDb), "60 band preset roundtrip");
+                    Find("还原调音").RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+                    Check(Read().Outputs.SequenceEqual(before.Outputs), "live tuning restore");
+                    child.Width = 860;
+                    Capture("graphic-eq-small", child);
+                    var scroller = Children(child).OfType<ScrollViewer>().Single(viewer => viewer.Content == chart);
+                    Check(scroller.ScrollableWidth > 0, "narrow screen scrolls instead of clipping bands");
+                    for (int step = 0; step < GraphicEq.Count; step++) PressKey(chart, Key.Right);
+                    PressKey(chart, Key.Down);
+                    Check(scroller.HorizontalOffset > 0 && Read().Outputs[1].GraphicEqDb[^1] == -0.1, "last band visible and adjustable");
+                    Capture("graphic-eq-last", child);
+                    PressKey(chart, Key.Home);
+                    Check(Read().Outputs[1].GraphicEqDb[^1] == 0, "keyboard single band reset");
+                    for (int step = 0; step < GraphicEq.Count; step++) PressKey(chart, Key.Left);
+                    Check(scroller.HorizontalOffset == 0, "first band visible");
+                    Find("还原调音").RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+                });
+                Console.WriteLine("60-band tuning, history, preset and independent restore passed");
+#endif
                 TestDialog("OpenAutomaticCalibration","automatic",child =>
                 {
                     var picks = Children(child).OfType<ComboBox>().ToArray();
@@ -416,6 +533,7 @@ internal static class Program
                         "manual commit");
                     Press(undo);
                     Check(!undo.IsEnabled && Read().Outputs.Zip(baseline.Outputs).All(pair => pair.First.Eq.SequenceEqual(pair.Second.Eq) &&
+                        pair.First.GraphicEqDb.SequenceEqual(pair.Second.GraphicEqDb) &&
                         pair.First.DelayMs == pair.Second.DelayMs), "undo all");
                     inputs[^1].IsChecked = true;
                     Press(inputs[^1]);
@@ -426,6 +544,11 @@ internal static class Program
                     DelayCalibration.SimulateFailure = false;
                     Press(start);
                     Check(undo.IsEnabled && !apply.IsEnabled && Read().Outputs[0].DelayMs == 7.25, "automatic commit");
+                    foreach (var output in Read().Outputs)
+                    {
+                        var lastSweep = Call("LastSweep", output) as SweepTrace;
+                        Check(lastSweep?.Project(output, false, true)[16].MeasuredDb == 1, "automatic calibration stores per-output measurements");
+                    }
                     Capture("automatic-applied", child);
                     Press(undo);
                     Call("Commit",baseline,true);
@@ -573,6 +696,14 @@ internal static class Program
                 Check(((Button)window.FindName("UseCable")).IsVisible,"cable shortcut");
                 Click("UseCable");
                 Check(!Read().Loopback && Read().InputId == initial.InputId, "switch to cable");
+                var physicalOutputs = AudioEngine.Enumerate().Where(device => Routing.CanOutput(initial, device)).ToArray();
+                var usbTarget = physicalOutputs.Single(device => device.IsUsb && device.Name.Contains("MOONDROP"));
+                var testPair = physicalOutputs.Where(device => device.Id != usbTarget.Id)
+                    .OrderByDescending(device => device.Name.Contains("EDIFIER"))
+                    .ThenByDescending(device => device.Name.Contains("Realtek High") && !device.Name.Contains("Digital"))
+                    .Take(2).Select(Routing.NewOutput).ToArray();
+                Check(testPair.Length == 2, "two outputs available before adding USB");
+                Call("Commit",initial with { Outputs = testPair },true);
                 TestDialog("OpenUsbOutputs","usb",child =>
                 {
                     var options = Children(child).OfType<CheckBox>().ToArray();
@@ -584,8 +715,7 @@ internal static class Program
                         var enabled = Read().Outputs.Any(route => route.DeviceId == device.Id && route.Enabled);
                         Check(choice.IsEnabled == (!enabled && Routing.CanOutput(Read(),device)) && choice.IsChecked == enabled, "usb state");
                     }
-                    var target = usb.Single(device => device.Name.Contains("MOONDROP"));
-                    var option = options.Single(item => Equals(item.Tag, target.Id) && item.IsEnabled);
+                    var option = options.Single(item => Equals(item.Tag, usbTarget.Id) && item.IsEnabled);
                     option.IsChecked = true;
                     option.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
                     var add = Children(child).OfType<Button>().Single(button=>button.Content?.ToString()=="添加并启用");
@@ -680,10 +810,10 @@ internal static class Program
                 var destination = (ComboBox)window.FindName("Destination");
                 destination.SelectedItem = destination.Items.Cast<object>().First(entry=>entry.ToString()!.Contains("EDIFIER"));
                 Call("SelectRoute",1);
-                destination.SelectedItem = destination.Items.Cast<object>().First(entry=>entry.ToString()!.Contains("Realtek High") && !entry.ToString()!.Contains("Digital"));
-                Check(Read().Outputs[0].DeviceName.Contains("EDIFIER") && Read().Outputs[1].DeviceName.Contains("Realtek"),"desktop routing");
+                destination.SelectedItem = destination.Items.Cast<object>().First(entry=>entry.ToString()!.Contains(testPair[1].DeviceName));
+                Check(Read().Outputs[0].DeviceName.Contains("EDIFIER") && Read().Outputs[1].DeviceId == testPair[1].DeviceId,"desktop routing");
                 Click("MoveUp");
-                Check(Read().Outputs[0].DeviceName.Contains("Realtek"),"move");
+                Check(Read().Outputs[0].DeviceId == testPair[1].DeviceId,"move");
                 Click("MoveDown");
                 Click("Crossover");
                 Call("SetCrossover", 80d);
@@ -703,6 +833,37 @@ internal static class Program
                 };
                 store.GetMethod("Export",BindingFlags.NonPublic|BindingFlags.Static)!.Invoke(null,[Path.GetFullPath(".tools/ui-check/local-example.json"),local]);
                 Capture("linked");
+                var plot = (ResponsePlot)window.FindName("Plot");
+                PressKey(plot, Key.Right);
+                Check(Read().CrossoverHz == 81 && Read().Outputs[0].HighPass.Frequency == 81 &&
+                    Read().Outputs[1].LowPass.Frequency == 81, "keyboard crossover updates both filters");
+                PressKey(plot, Key.Left);
+                Check(Read().CrossoverHz == 80, "keyboard crossover decrement");
+                var readings = Read().Outputs.Select((route,index) => new RouteStatus(route.Id, true, "模拟电平",
+                    index == 0 ? 0.125 : 0.75, 50, 0, 0, 0, false)).ToArray();
+                Call("DisplayMeters", 0.5, readings);
+                Check(((TextBlock)window.FindName("InputPeak")).Text == "-6.0 dBFS" &&
+                    Children((Panel)window.FindName("Routes")).OfType<TextBlock>().Any(label => label.Text == "-18.1 dBFS"), "input and output dBFS");
+                var cursorField = typeof(ResponsePlot).GetField("cursor", Private)!;
+                cursorField.SetValue(plot, new Point(plot.ActualWidth * 0.25, plot.ActualHeight / 2));
+                plot.InvalidateVisual();
+                Capture("meters-simulated");
+                cursorField.SetValue(plot, null);
+                Call("DisplayMeters", 1.1, readings.Select(route => route with { Clipped = true }).ToArray());
+                Check(Children((Panel)window.FindName("Routes")).OfType<TextBlock>().Count(text => text.Text == "削波保护") == 2,
+                    "limiter indication");
+                Call("DisplayMeters", 0d, readings.Select(route => route with { Peak = 0.000001 }).ToArray());
+                Check(((TextBlock)window.FindName("InputPeak")).Text == "−∞ dBFS" &&
+                    Children((Panel)window.FindName("Routes")).OfType<TextBlock>().Count(label => label.Text == "-120.0 dBFS") == 2,
+                    "silent input and low output readings remain distinct");
+                Call("DisplayMeters", null!, Array.Empty<RouteStatus>());
+                Click("Panic");
+                var solo = (ToggleButton)window.FindName("RouteSolo");
+                solo.IsChecked = true;
+                Click("RouteSolo");
+                Capture("solo-muted");
+                Check(Read().Muted && Read().Outputs[1].Solo, "independent solo and global mute");
+                Call("Commit",example,true);
                 Call("SetCrossover", 105d);
                 var settings=Read();
                 Check(settings.Outputs[0].HighPass.Frequency==105 && settings.Outputs[1].LowPass.Frequency==105,"link");
@@ -725,6 +886,45 @@ internal static class Program
                 window.Height=760;
                 await Task.Delay(150);
                 Capture("compact");
+                CheckWorkspace();
+                window.Width = window.MinWidth;
+                window.Height = window.MinHeight;
+                await Task.Delay(150);
+                var tracking = settings with { VolumeMode = VolumeMode.Follow, VolumeSourceId = volumeDevices[0].Id, MasterDb = -25.5 };
+                Call("Commit",tracking,true);
+                Capture("minimum");
+                CheckWorkspace();
+                var workspace = (ScrollViewer)window.FindName("Workspace");
+                workspace.ScrollToBottom();
+                Click("EqPage");
+                Capture("minimum-eq");
+                CheckWorkspace();
+                Check(Children((Grid)window.FindName("Editor")).OfType<TextBox>().Count() == 18, "six bands at minimum size");
+                var additional = Enumerable.Range(2, 4).Select(index => Routing.NewOutput(null, index) with
+                {
+                    Enabled = false, Name = "备用通道 " + (index + 1) + "  ·  离线设备与长名称显示测试"
+                });
+                Call("Commit",tracking with { Outputs = [.. settings.Outputs, .. additional] },true);
+                Call("SelectRoute",5);
+                Check(((TextBlock)window.FindName("RouteCount")).Text == "2/6" &&
+                    ((TextBlock)window.FindName("RouteIndex")).Text == "OUT 06" && legend.Children.Count == 5, "multi-channel legend");
+                Click("SyncPage");
+                ((ScrollViewer)window.FindName("RouteList")).ScrollToBottom();
+                Capture("minimum-sync");
+                CheckWorkspace();
+                Check(((ScrollViewer)window.FindName("RouteList")).VerticalOffset > 0, "route list scrolls independently");
+                window.Width = 1480;
+                window.Height = 945;
+                await Task.Delay(150);
+                Call("Commit",local,true);
+                Call("SelectRoute",0);
+                Click("FilterPage");
+                Capture("wide");
+                CheckWorkspace();
+                Call("Commit",settings,true);
+                Call("SelectRoute",1);
+                TestDialog("OpenSettings","settings",_=>{});
+                TestDialog("OpenGuide","guide",_=>{});
                 if (Environment.GetEnvironmentVariable("AUDIODSP_CHECK_NO_PLAYBACK") == "1")
                 {
                     Console.WriteLine("Offline UI checks passed without starting audio engine");

@@ -74,7 +74,8 @@ Run("independent passbands, paired medians, existing gain, sparse EQ slots, rela
     Near(changes[1].TargetDb, -31);
     Near(proposed.DelayMs, 16.23);
     Near(changes[1].Proposed.DelayMs, 0);
-    Check((proposed with { Eq = main.Output.Eq, DelayMs = main.Output.DelayMs }) == main.Output);
+    Check(proposed.GraphicEqDb.SequenceEqual(main.Output.GraphicEqDb));
+    Check((proposed with { Eq = main.Output.Eq, GraphicEqDb = main.Output.GraphicEqDb, DelayMs = main.Output.DelayMs }) == main.Output);
     Check(proposed.Eq.SequenceEqual([main.Output.Eq[0], cut, main.Output.Eq[2], main.Sweep.Corrections[1],
         main.Output.Eq[4], main.Output.Eq[5]]));
     Check(!main.Output.Eq[1].Enabled && !main.Output.Eq[3].Enabled);
@@ -137,20 +138,30 @@ Run("single route preserves delay, snapshots resist caller mutation, no volume w
     var original = Route("single", -21);
     var route = original with { Sweep = original.Sweep with { Corrections = [cut] } };
     var fake = new FakeVolume(route.Level);
+    route.Output.GraphicEqDb[10] = -2.3;
     var plan = CalibrationPlan.Create([route], _ => fake);
     route.Output.Eq[1] = cut;
+    route.Output.GraphicEqDb[10] = 6;
     route.Sweep.Corrections[0] = cut with { GainDb = -1 };
     var preview = plan.Changes;
     preview[0].Proposed.Eq[0] = cut with { GainDb = 5 };
     preview[0].Measurement.Output.Eq[3] = cut;
+    preview[0].Proposed.GraphicEqDb[10] = 3;
+    preview[0].Measurement.Output.GraphicEqDb[10] = -7;
     preview[0] = preview[0] with { TargetDb = 0 };
     plan.Apply(settings =>
     {
         Near(settings[0].DelayMs, 11.125);
         Check(settings[0].Eq[0] == cut && !settings[0].Eq[1].Enabled);
+        Near(settings[0].GraphicEqDb[10], -2.3);
+        settings[0].GraphicEqDb[10] = 1;
         settings[0].Eq[4] = cut;
     });
-    plan.Restore(settings => Check(settings[0].Eq.SequenceEqual(OutputSettings.DefaultEq())));
+    plan.Restore(settings =>
+    {
+        Check(settings[0].Eq.SequenceEqual(OutputSettings.DefaultEq()));
+        Near(settings[0].GraphicEqDb[10], -2.3);
+    });
     Check(fake.Writes.Count == 0 && fake.Disposals == 2 && plan.Changes[0].Measurement.Sweep.Corrections[0] == cut);
 });
 

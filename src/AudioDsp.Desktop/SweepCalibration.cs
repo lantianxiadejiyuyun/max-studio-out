@@ -2,6 +2,7 @@ using AudioDsp.Audio;
 using AudioDsp.Core;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 
 namespace AudioDsp.Desktop;
 
@@ -16,15 +17,19 @@ public partial class MainWindow
 
     private void ShowSweepCalibration(Window owner, string routeId, string? micId)
     {
-        var dialog = new ToolWindow(owner, "扫频校准", 700);
-        dialog.Note("先调低设备音量，摘下耳机。扫频保留此路分频和均衡，绕过静音、增益和延迟。", "Amber");
-        dialog.Note("在听音位固定麦克风，暂停音乐。对数扫频持续 4 秒，连同静音共 5.5 秒。录音仅在内存中分析。");
-        var controls = new StackPanel();
-        dialog.Body.Children.Add(controls);
+        var dialog = new ToolWindow(owner, "扫频校准", TuningWidth);
+        dialog.Note("先摘下耳机、调低设备音量，暂停音乐并固定麦克风。扫频保留分频与均衡，绕过静音、增益和延迟。", "Amber");
+        var controls = new UniformGrid { Columns = dialog.Width >= 1020 ? 2 : 1 };
+        dialog.Body.Children.Add(new Border
+        {
+            Style = (Style)FindResource("Card"), Padding = new Thickness(12, 1, 12, 9),
+            Margin = new Thickness(0, 5, 0, 0), Child = controls
+        });
         Grid Row(string title, params int[] widths)
         {
-            var row = new Grid { Margin = new Thickness(0, 9, 0, 0) };
-            row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(85) });
+            bool left = controls.Columns == 2 && controls.Children.Count % 2 == 0;
+            var row = new Grid { Margin = new Thickness(0, 8, left ? 20 : 0, 0) };
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(81) });
             foreach (int width in widths)
                 row.ColumnDefinitions.Add(new ColumnDefinition { Width = width == 0 ? new GridLength(1, GridUnitType.Star) : new GridLength(width) });
             Put(row, 0, Caption(title));
@@ -45,46 +50,75 @@ public partial class MainWindow
             ItemsSource = new[] { "按当前分频", "主音箱  ·  80～16000 Hz", "低音炮  ·  25～200 Hz", "全频  ·  20～20000 Hz", "自定义" },
             SelectedIndex = 0
         });
-        var low = Put(rangeRow, 2, new TextBox { MaxLength = 5, ToolTip = "起始频率，最低 20 Hz" });
+        var low = Put(rangeRow, 2, new TextBox
+        {
+            MaxLength = 5, FontFamily = EditorDigits, FontSize = 14, HorizontalContentAlignment = HorizontalAlignment.Right,
+            ToolTip = "起始频率，最低 20 Hz"
+        });
         Put(rangeRow, 3, Caption("至"));
-        var high = Put(rangeRow, 4, new TextBox { MaxLength = 5, ToolTip = "终止频率，最高 20000 Hz" });
-        Put(rangeRow, 5, Caption("Hz"));
+        var high = Put(rangeRow, 4, new TextBox
+        {
+            MaxLength = 5, FontFamily = EditorDigits, FontSize = 14, HorizontalContentAlignment = HorizontalAlignment.Right,
+            ToolTip = "终止频率，最高 20000 Hz"
+        });
+        Put(rangeRow, 5, EditorReadout("Hz"));
+        var channelRow = Row("测试声道", 0, 100);
+        var channel = Put(channelRow, 1, new ComboBox
+        {
+            ItemsSource = new[] { "左右同时", "左声道", "右声道" },
+            SelectedIndex = 0,
+            ToolTip = "可分别测量左、右声道。单声道输出设备无法产生真正的左右分离。"
+        });
         var volumeRow = Row("扫频音量", 0, 88, 100);
         var level = Put(volumeRow, 1, new Slider
         {
             Minimum = -54, Maximum = -18, Value = -36, TickFrequency = 3, IsSnapToTickEnabled = true,
             SmallChange = 3, LargeChange = 3
         });
-        var levelText = Put(volumeRow, 2, Caption("−36 dBFS"));
+        var levelText = Put(volumeRow, 2, EditorReadout("−36 dBFS"));
+        levelText.TextAlignment = TextAlignment.Center;
+        levelText.Foreground = BrushFor("Accent");
         var volume = Put(volumeRow, 3, new Button { Content = "设备音量" });
         volume.Click += (_, _) => ShowDeviceVolumes(dialog);
         var meterRow = Row("麦克风电平", 0, 145);
-        var meter = Put(meterRow, 1, new PeakMeter { Height = 6, RangeDb = 105 });
-        var peak = Put(meterRow, 2, Caption("等待输入"));
+        var meter = Put(meterRow, 1, new PeakMeter { Height = 9, RangeDb = 105 });
+        var peak = Put(meterRow, 2, EditorReadout("等待输入"));
         peak.TextAlignment = TextAlignment.Right;
         var ambient = Put(Row("环境底噪", 0), 1, new CheckBox
         {
             Content = "测量前先采集 3 秒，按频段扣除底噪", IsChecked = true
         });
-        var legend = Row("相对频响", 95, 105, 0);
-        Put(legend, 1, new TextBlock { Text = "━  实测", Foreground = ResponsePlot.ColorFor(0) });
-        Put(legend, 2, new TextBlock { Text = "━  校正预测", Foreground = ResponsePlot.ColorFor(1) });
-        Put(legend, 3, Caption("以有效频段中位值为 0 dB，包含房间和麦克风影响。"));
-        var plot = new CalibrationPlot { Height = 173, Margin = new Thickness(0, 4, 0, 0) };
-        dialog.Body.Children.Add(plot);
+        var editor = new GraphicEqualizer();
+        dialog.Body.Children.Add(editor);
         var status = dialog.Note("");
-        status.MinHeight = 44;
+        status.MinHeight = 21;
         var suggestions = dialog.Note("", "Accent");
+        suggestions.FontFamily = EditorDigits;
+        suggestions.Margin = new Thickness(0, 1, 0, 0);
         suggestions.Visibility = Visibility.Collapsed;
         var undo = dialog.ActionButton("还原 EQ");
+        undo.ToolTip = "恢复打开此窗口时的 60 段调音和参数均衡";
         var close = dialog.ActionButton("关闭");
         var apply = dialog.ActionButton("应用建议");
         var measure = dialog.ActionButton("测量频响", primary: true);
-        var original = new Dictionary<string, EqBand[]>();
+        var original = new Dictionary<string, OutputSettings>();
         SweepResult? result = null;
+        SweepTrace? trace = null;
         CancellationTokenSource? cancellation = null;
         bool updating = false;
         OutputSettings? Route() => settings.Outputs.FirstOrDefault(item => item.Id == speaker.SelectedValue as string);
+        SweepChannel SelectedChannel() => channel.SelectedIndex switch
+        {
+            1 => SweepChannel.Left,
+            2 => SweepChannel.Right,
+            _ => SweepChannel.Stereo
+        };
+        string ChannelName() => channel.SelectedIndex switch
+        {
+            1 => "左声道",
+            2 => "右声道",
+            _ => "左右同时"
+        };
         bool ParseRange(out int lower, out int upper)
         {
             int.TryParse(low.Text, out lower);
@@ -97,6 +131,7 @@ public partial class MainWindow
             bool idle = cancellation == null;
             var route = Route();
             controls.IsEnabled = idle;
+            editor.IsEnabled = idle && route != null;
             preview.IsEnabled = idle && route != null && ParseRange(out _, out _);
             check.IsEnabled = idle && mic.SelectedIndex >= 0;
             measure.IsEnabled = preview.IsEnabled && check.IsEnabled;
@@ -109,17 +144,18 @@ public partial class MainWindow
         {
             if (updating) return;
             result = null;
+            trace = null;
             suggestions.Visibility = Visibility.Collapsed;
             meter.Reset();
             peak.Text = "等待输入";
-            bool valid = ParseRange(out int lower, out int upper);
-            plot.Refresh(valid ? lower : 20, valid ? upper : 20000, null);
+            bool valid = ParseRange(out _, out _);
             var route = Route();
+            editor.Refresh(route, null);
             string? error = route == null ? "请连接并选择一个输出设备。" :
                 !valid ? "请输入 20～20000 Hz 范围内的整数，终点至少为起点的两倍。" : null;
             status.Foreground = BrushFor(error == null ? "Dim" : "Amber");
-            status.Text = error ?? (mic.SelectedIndex < 0 ? "可直接试听扫频。测量前请选择麦克风并测试拾音。" :
-                $"当前有 {route!.Eq.Count(band => !band.Enabled)} 个空闲均衡段。只建议削弱峰值，每段最多 6 dB，确认后才应用。");
+            status.Text = error ?? (mic.SelectedIndex < 0 ? "可直接调音。选择麦克风后，点击「测量频响」查看各频段 dB。" :
+                "测量约 5.5 秒，建议只削峰。60 段调音直接保存至当前输出。");
             UpdateButtons();
         }
 
@@ -190,6 +226,7 @@ public partial class MainWindow
             SetRange();
         };
         mic.SelectionChanged += (_, _) => SetRange();
+        channel.SelectionChanged += (_, _) => ResetResult();
         ambient.Click += (_, _) => ResetResult();
         preset.SelectionChanged += (_, _) => SetRange();
         low.TextChanged += EditRange;
@@ -203,6 +240,18 @@ public partial class MainWindow
         preview.Click += async (_, _) => await RunSweep(SweepAction.Preview);
         check.Click += async (_, _) => await RunSweep(SweepAction.Microphone);
         measure.Click += async (_, _) => await RunSweep(SweepAction.Measure);
+        editor.Edited += values =>
+        {
+            var route = Route();
+            if (route == null || cancellation != null || !SetGraphicEq(route, values)) return;
+            original.TryAdd(route.Id, route);
+            result = null;
+            suggestions.Visibility = Visibility.Collapsed;
+            editor.Refresh(Route(), trace);
+            status.Foreground = BrushFor("Accent");
+            status.Text = $"已更新「{route.Name}」的 60 段调音。重新测量可验证效果并刷新建议。";
+            UpdateButtons();
+        };
         apply.Click += (_, _) => ChangeEq(false);
         undo.Click += (_, _) => ChangeEq(true);
         close.Click += (_, _) =>
@@ -224,30 +273,32 @@ public partial class MainWindow
         {
             var route = Route();
             if (route == null || cancellation != null) return;
-            EqBand[] bands;
+            OutputSettings nextRoute;
             if (restore)
             {
                 if (!original.TryGetValue(route.Id, out var saved)) return;
-                bands = saved;
+                nextRoute = route with { Eq = saved.Eq, GraphicEqDb = saved.GraphicEqDb };
             }
             else
             {
                 if (result == null || result.Corrections.Length == 0) return;
                 int next = 0;
-                bands = route.Eq.Select(band => !band.Enabled && next < result.Corrections.Length
+                var bands = route.Eq.Select(band => !band.Enabled && next < result.Corrections.Length
                     ? result.Corrections[next++] : band).ToArray();
                 if (next != result.Corrections.Length) return;
+                nextRoute = route with { Eq = bands };
             }
             var routes = settings.Outputs.ToArray();
             int slot = Array.FindIndex(routes, item => item.Id == route.Id);
-            routes[slot] = route with { Eq = bands };
+            routes[slot] = nextRoute;
             if (!Commit(settings with { Outputs = routes }, true)) return;
             if (restore) original.Remove(route.Id);
-            else original.TryAdd(route.Id, route.Eq);
+            else original.TryAdd(route.Id, route);
             page = 1;
             SelectRoute(slot);
-            if (restore) ResetResult();
             result = null;
+            suggestions.Visibility = Visibility.Collapsed;
+            editor.Refresh(nextRoute, trace);
             status.Foreground = BrushFor("Accent");
             status.Text = restore ? $"已还原「{route.Name}」进入校准前的均衡设置。" :
                 $"已应用到「{route.Name}」的空闲 EQ 段。可重新测量验证，关闭窗口前可点「还原 EQ」。";
@@ -292,24 +343,26 @@ public partial class MainWindow
                 }
                 else if (action == SweepAction.Preview)
                 {
-                    status.Text = $"正在试听「{target!.Name}」  ·  {lower}～{upper} Hz  ·  {db} dBFS";
-                    await DelayCalibration.PreviewSweepAsync(target, lower, upper, db, context.Token);
+                    status.Text = $"正在试听「{target!.Name}」  ·  {ChannelName()}  ·  {lower}～{upper} Hz  ·  {db} dBFS";
+                    await DelayCalibration.PreviewSweepAsync(target, lower, upper, db, context.Token, SelectedChannel());
                     status.Text = "扫频试听结束，未采集麦克风。";
                 }
                 else
                 {
-                    status.Text = "正在准备扫频，请保持安静。";
+                    status.Text = $"正在测量{ChannelName()}，请保持安静。";
                     result = remote
                         ? await DelayCalibration.MeasureSweepAsync(RequirePhone(), target!, lower, upper,
-                            db, progress, peaks, context.Token, ambient.IsChecked == true)
+                            db, progress, peaks, context.Token, ambient.IsChecked == true, SelectedChannel())
                         : await DelayCalibration.MeasureSweepAsync(microphone!, target!, lower, upper,
-                            db, progress, peaks, context.Token, ambient.IsChecked == true);
-                    plot.Refresh(lower, upper, result.Points);
+                            db, progress, peaks, context.Token, ambient.IsChecked == true, SelectedChannel());
+                    RememberSweep(target!, result);
+                    trace = LastSweep(target, SelectedChannel());
+                    editor.Refresh(target, trace, result.Corrections.Length > 0);
                     int count = result.Points.Count(point => double.IsFinite(point.MeasuredDb));
                     string summary = result.Corrections.Length > 0 ? $"建议使用 {result.Corrections.Length} 个空闲段削峰，确认后应用。" :
                         target!.Eq.All(band => band.Enabled) ? "均衡段已用满，保留现有设置。" : "没有需要削弱的可靠峰值。";
                     string noise = result.AmbientDb is double floor ? $"底噪 {floor:F1} dBFS  ·  " : "";
-                    status.Text = $"{noise}估计信噪比 {result.SignalToNoiseDb:F1} dB  ·  有效频点 {count}/{result.Points.Length}  ·  {summary}";
+                    status.Text = $"{ChannelName()}  ·  {noise}估计信噪比 {result.SignalToNoiseDb:F1} dB  ·  有效频点 {count}/{result.Points.Length}  ·  {summary}";
                     suggestions.Text = string.Join("     ", result.Corrections.Select(band =>
                         $"{band.Frequency:0} Hz  {band.GainDb:F1} dB  Q {band.Q:0.##}"));
                     if (result.Corrections.Length > 0) suggestions.Visibility = Visibility.Visible;

@@ -24,7 +24,11 @@ public sealed class CalibrationPlan
         this.open = open;
     }
 
-    private static OutputSettings Copy(OutputSettings output) => output with { Eq = [.. output.Eq] };
+    private static OutputSettings Copy(OutputSettings output) => output with
+    {
+        Eq = [.. output.Eq],
+        GraphicEqDb = [.. output.GraphicEqDb]
+    };
 
     private static RouteMeasurement Copy(RouteMeasurement item) => item with
     {

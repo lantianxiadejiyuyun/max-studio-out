@@ -4,12 +4,12 @@ namespace AudioDsp.Audio;
 
 public static partial class DelayCalibration
 {
-    private static int PlayPhoneSweep(OutputSettings route, SweepSignal signal, CancellationToken token)
+    private static int PlayPhoneSweep(OutputSettings route, SweepSignal signal, SweepChannel channel, CancellationToken token)
     {
         token.ThrowIfCancellationRequested();
         var phone = SimulatedPhone.Ready;
         if (route.DeviceId != "sweep") throw new Exception("Incorrect sweep output");
-        phone.Mix(signal.CreateOutput(phone.SampleRate, 1, route), 0);
+        phone.Mix(signal.CreateOutput(phone.SampleRate, 1, route, channel), 0);
         return phone.SampleRate;
     }
 

@@ -96,6 +96,24 @@ internal static partial class Program
         var dry = tone.ToArray();
         changing.Process(dry, 1);
         Check(dry.AsSpan(1920).SequenceEqual(tone.AsSpan(1920)), "LP disabled at end of fade");
+        int graphicSlot = GraphicEq.Count / 2;
+        double graphicFrequency = GraphicEq.Frequencies[graphicSlot];
+        var graphic = Flat with { GraphicEqDb = new double[GraphicEq.Count] };
+        graphic.GraphicEqDb[graphicSlot] = 6;
+        changing.Configure(graphic);
+        var graphicTone = new float[2 * Rate];
+        for (int frame = 0; frame < Rate; frame++)
+            graphicTone[2 * frame] = graphicTone[2 * frame + 1] =
+                (float)(0.25 * Math.Sin(Math.Tau * graphicFrequency * frame / Rate));
+        var boosted = graphicTone.ToArray();
+        changing.Process(boosted, 1);
+        double boost = Db(Project(boosted, graphicFrequency, Rate, Rate / 2) /
+            Project(graphicTone, graphicFrequency, Rate, Rate / 2));
+        Check(Math.Abs(boost - 6) < 1e-4, "live graphic EQ boost");
+        changing.Configure(Flat);
+        dry = graphicTone.ToArray();
+        changing.Process(dry, 1);
+        Check(dry.AsSpan(1920).SequenceEqual(graphicTone.AsSpan(1920)), "graphic EQ returns to exact bypass after fade");
         var varied = new DspProcessor(Rate, Flat);
         varied.Process(tone.ToArray(), 1);
         foreach (var update in new[] { FullChain, hp, Flat with { DelayMs = 4 }, filterOn, FullChain, off })
@@ -165,10 +183,15 @@ internal static partial class Program
         before = GC.GetAllocatedBytesForCurrentThread();
         for (int index = 0; index < 10000; index++) processor.Configure(FullChain);
         long sameBytes = GC.GetAllocatedBytesForCurrentThread() - before;
+        var graphic = FullChain with { GraphicEqDb = Enumerable.Repeat(1d, GraphicEq.Count).ToArray() };
+        processor.Configure(graphic);
+        before = GC.GetAllocatedBytesForCurrentThread();
+        Render(128);
+        long graphicBytes = GC.GetAllocatedBytesForCurrentThread() - before;
         long fadeBytes = 0;
         for (int index = 0; index < 128; index++)
         {
-            processor.Configure(index % 2 == 0 ? Flat : FullChain);
+            processor.Configure(index % 2 == 0 ? Flat : graphic);
             before = GC.GetAllocatedBytesForCurrentThread();
             input.AsSpan().CopyTo(block);
             processor.Process(block, 1);
@@ -180,9 +203,10 @@ internal static partial class Program
         long changedBytes = GC.GetAllocatedBytesForCurrentThread() - before;
         Console.WriteLine($"Release buffered={buffered} thread managed allocation: Process {iterations} x {frames} = {iterations * frames} stereo frames ({iterations * frames / Rate}s signal) {processingBytes} B; elapsed={timer.Elapsed.TotalSeconds:F3}s");
         Console.WriteLine($"Evaluate x50000 {responseBytes} B; unchanged Configure x10000 {sameBytes} B; Process first block of 128 changes {fadeBytes} B; changed Configure x128 {changedBytes} B (outside Process)");
+        Console.WriteLine($"44-section Process including graphic EQ fade and steady state {graphicBytes} B");
         Console.WriteLine($"Processed samples through steady and fade windows: peak={peak:G7} energy={energy:G8}");
         Check(double.IsFinite(energy) && energy > 1 && peak is > 0.01 and < 2 && double.IsFinite(sum.Magnitude), "stable non-silent render");
-        Check(processingBytes == 0 && fadeBytes == 0, "Process allocation");
+        Check(processingBytes == 0 && fadeBytes == 0 && graphicBytes == 0, "Process allocation");
         Check(responseBytes == 0 && sameBytes == 0, "response and no-op Configure allocation");
     }
 }

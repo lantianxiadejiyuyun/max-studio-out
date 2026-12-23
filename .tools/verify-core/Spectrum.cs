@@ -123,9 +123,9 @@ internal static partial class Program
         }
     }
 
-    private static Complex EqReference(EqBand band, double frequency)
+    private static Complex EqReference(EqBand band, double frequency, int rate = Rate)
     {
-        double ratio = Math.Tan(Math.PI * frequency / Rate) / Math.Tan(Math.PI * band.Frequency / Rate);
+        double ratio = Math.Tan(Math.PI * frequency / rate) / Math.Tan(Math.PI * band.Frequency / rate);
         double amplitude = Math.Pow(10, band.GainDb / 40);
         double real = 1 - ratio * ratio;
         return new Complex(real, ratio * amplitude / band.Q) / new Complex(real, ratio / (amplitude * band.Q));
@@ -163,5 +163,69 @@ internal static partial class Program
             cascade.Eq.Aggregate(Complex.One, (prior, band) => prior * EqReference(band, frequency))).Magnitude);
         Console.WriteLine($"6 simultaneous PEQ, max complex error vs independent product={maxCascade:G7}");
         Check(maxCascade < 1e-5, "six-band cascade");
+    }
+
+    private static void GraphicEqualization()
+    {
+        var centers = GraphicEq.Frequencies.ToArray();
+        double ratio = centers[1] / centers[0];
+        Check(GraphicEq.Count == 60 && centers.Length == GraphicEq.Count && GraphicEq.LimitDb == 12 &&
+            centers[0] == 25 && centers[^1] == 20000 &&
+            centers.Zip(centers.Skip(1), (lower, upper) => upper > lower).All(value => value) &&
+            centers.Skip(1).Select((frequency, index) => frequency / centers[index]).All(value => Math.Abs(value - ratio) < 1e-12),
+            "graphic EQ 60 logarithmic frequency order and limits");
+        Span<Biquad> sections = stackalloc Biquad[DspDesign.MaxSections];
+        Check(DspDesign.DesignFilters(Flat, Rate, sections) == 0 && DspDesign.DesignFilters(FullChain, Rate, sections) == 14,
+            "flat graphic EQ adds no sections");
+        double quality = GraphicEq.Quality;
+        var bands = centers.Select((center, index) => new EqBand(true, center, index % 2 == 0 ? 6 : -6, quality)).ToArray();
+        var chain = FullChain with { GraphicEqDb = bands.Select(band => band.GainDb).ToArray() };
+        Check(DspDesign.DesignFilters(chain, Rate, sections) == 74, "both crossovers, six PEQ and sixty graphic bands");
+        double maxCenter = 0, maxResponse = 0, maxCascade = 0;
+        foreach (int rate in Rates)
+        {
+            for (int slot = 0; slot < centers.Length; slot++)
+            {
+                double center = centers[slot];
+                var route = Flat with { GraphicEqDb = new double[GraphicEq.Count] };
+                route.GraphicEqDb[slot] = slot % 2 == 0 ? 12 : -12;
+                var pulse = Pulse(route, rate, Math.Max(8192, (int)(120 * rate / center)));
+                var measured = Project(pulse, center, rate);
+                maxCenter = Math.Max(maxCenter, Math.Abs(Db(measured) - route.GraphicEqDb[slot]));
+                maxResponse = Math.Max(maxResponse, (measured - DspResponse.Evaluate(route, rate, center)).Magnitude);
+            }
+
+            var tones = MeasuredTones(chain, rate, Probes, buffered: true);
+            for (int index = 0; index < Probes.Length; index++)
+            {
+                double frequency = Probes[index];
+                var expected = DspResponse.Evaluate(FullChain, rate, frequency, buffered: true);
+                foreach (var band in bands) expected *= EqReference(band, frequency, rate);
+                var predicted = DspResponse.Evaluate(chain, rate, frequency, buffered: true);
+                maxCascade = Math.Max(maxCascade, (tones[index] - expected).Magnitude);
+                maxResponse = Math.Max(maxResponse, (tones[index] - predicted).Magnitude);
+            }
+        }
+        Console.WriteLine($"Graphic EQ 60 centers x 3 rates: max center error={maxCenter:G7} dB, complex vs Evaluate={maxResponse:G7}, 74-section vs reference={maxCascade:G7}");
+        Check(maxCenter < 0.0001 && maxResponse < 2e-6 && maxCascade < 2e-6, "graphic EQ measured gain and phase");
+
+        var treble = Flat with { GraphicEqDb = new double[GraphicEq.Count] };
+        treble.GraphicEqDb[^2] = treble.GraphicEqDb[^1] = 12;
+        Check(Pulse(treble, 32000, 2048).SequenceEqual(Pulse(Flat, 32000, 2048))
+            && DspResponse.Evaluate(treble, 32000, 15968) == Complex.One, "skip bands at and above Nyquist");
+
+        var boost = Flat with
+        {
+            GainDb = 12, GraphicEqDb = Enumerable.Repeat(12d, GraphicEq.Count).ToArray(),
+            Eq = Enumerable.Repeat(new EqBand(true, 1000, 18, 1), 6).ToArray()
+        };
+        var impulse = Pulse(boost, frames: 3 * Rate);
+        var peak = DspResponse.Evaluate(boost, Rate, 1000);
+        Check(impulse.All(float.IsFinite) && impulse.TakeLast(2048).All(sample => Math.Abs(sample) < 1e-6)
+            && (Project(impulse, 1000) / peak - Complex.One).Magnitude < 1e-5, "maximum stacked boosts stay linear and decay");
+        float[] extremes = [float.MaxValue, float.MinValue, 0, 0];
+        new DspProcessor(Rate, boost).Process(extremes, 1);
+        Check(extremes[0] == float.MaxValue && extremes[1] == float.MinValue && extremes.All(float.IsFinite),
+            "stacked boosts cannot overflow float output");
     }
 }

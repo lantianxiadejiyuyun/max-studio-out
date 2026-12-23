@@ -55,6 +55,45 @@ void Reject(Action action, string description)
 }
 var flat = new OutputSettings();
 var common = new SweepSignal(80, 16000, -36);
+var leftOnly = common.CreateOutput(48000, 2, flat, SweepChannel.Left);
+var rightOnly = common.CreateOutput(48000, 2, flat, SweepChannel.Right);
+AssertSweep(leftOnly.Skip(48000).Where((_, index) => (index & 1) == 1).All(sample => Math.Abs(sample) < 1e-8f) &&
+    leftOnly.Skip(48000).Where((_, index) => (index & 1) == 0).Any(sample => Math.Abs(sample) > 0.001f),
+    "left channel sweep isolates the left output");
+AssertSweep(rightOnly.Skip(48000).Where((_, index) => (index & 1) == 0).All(sample => Math.Abs(sample) < 1e-8f) &&
+    rightOnly.Skip(48000).Where((_, index) => (index & 1) == 1).Any(sample => Math.Abs(sample) > 0.001f),
+    "right channel sweep isolates the right output");
+var graphicFrequencies = GraphicEq.Frequencies.ToArray();
+var testSweep = new SweepResult([
+    new(graphicFrequencies[5], -3, -3), new(graphicFrequencies[10], double.NaN, double.NaN),
+    new(graphicFrequencies[16], 4, 2), new(graphicFrequencies[25], 6, 3),
+    new(graphicFrequencies[45], -2, -2)
+], [], 48) { OutputSampleRate = 44100 };
+var measuredRoute = new OutputSettings { DeviceId = "first" };
+measuredRoute.GraphicEqDb[16] = 2;
+var trace = new SweepTrace(measuredRoute, testSweep);
+var suggested = trace.Project(measuredRoute, true, true);
+AssertSweep(suggested.Length == GraphicEq.Count && suggested[5].MeasuredDb == -3 && suggested[45].MeasuredDb == -2,
+    "60 centers and inclusive sweep edges");
+AssertSweep(double.IsNaN(suggested[9].MeasuredDb) && double.IsNaN(suggested[10].MeasuredDb) &&
+    double.IsNaN(suggested[11].MeasuredDb) && double.IsNaN(suggested[^1].PredictedDb),
+    "unmeasured bands and gaps stay blank");
+AssertSweep(Math.Abs(suggested[16].MeasuredDb - 4) < 1e-8 && Math.Abs(suggested[16].PredictedDb - 2) < 1e-8,
+    "log-frequency interpolation separates measured and suggested levels");
+var tuned = measuredRoute with { GraphicEqDb = new double[GraphicEq.Count], Eq = OutputSettings.DefaultEq(), GainDb = 8, DelayMs = 1 };
+tuned.GraphicEqDb[16] = -1;
+tuned.Eq[0] = new(true, 1000, -2, 2);
+var edited = trace.Project(tuned, false, true);
+AssertSweep(edited[16].MeasuredDb == suggested[16].MeasuredDb &&
+    edited[16].PredictedDb < suggested[16].PredictedDb - 0.5 &&
+    edited[16].PredictedDb > suggested[16].PredictedDb - 2.5,
+    "predicted change uses only actual EQ delta, without doubling the original boost or suggestion");
+AssertSweep(trace.Project(measuredRoute, false, false).Where(point => double.IsFinite(point.MeasuredDb))
+    .All(point => point.PredictedDb == point.MeasuredDb), "returning to the measured EQ restores the original graph");
+AssertSweep(trace.Matches(tuned, 44100) && !trace.Matches(tuned, 48000) &&
+    !trace.Matches(tuned with { DeviceId = "second" }, 44100) && !trace.Matches(tuned with { Id = "other" }, 44100) &&
+    !trace.Matches(tuned with { LowPass = new(true, 100, 24, FilterType.LinkwitzRiley) }, 44100),
+    "sweep history is scoped by route, output endpoint, crossover and rate");
 Reject(() => new SweepSignal(19,20000,-36), "sub 20 Hz");
 Reject(() => new SweepSignal(50,20001,-36), "above 20 kHz");
 Reject(() => new SweepSignal(100,199,-36), "too narrow");
@@ -155,6 +194,9 @@ internal sealed class SweepCheck(int lowHz, int highHz, int peakHz, int rate)
             LowPass = new(true, highHz / 1.6, 12, FilterType.Butterworth)
         };
         filters.Eq[4] = new(true, peakHz, 5, 2);
+        int graphicBand = Enumerable.Range(0, GraphicEq.Count)
+            .MinBy(index => Math.Abs(GraphicEq.Frequencies[index] - peakHz));
+        filters.GraphicEqDb[graphicBand] = -2;
         var expected = Filter(dry, filters);
         var actual = Output(filters);
         double scale = (double)actual.Max(Math.Abs) / expected.Max(Math.Abs);

@@ -10,10 +10,18 @@ namespace AudioDsp.Desktop;
 
 public partial class MainWindow
 {
+    private const double EditorLabelWidth = 78;
+    private const double FaderGap = 13;
     private readonly List<TextBlock> diagnosticValues = [];
+    private readonly List<(int Frequency, Button Button)> crossoverChoices = [];
+    private GraphicEqualizer? embeddedGraphicEq;
+    private RealtimeSpectrumPlot? realtimeSpectrum;
+    private TextBlock? realtimeLeftPeak;
+    private TextBlock? realtimeRightPeak;
     private Slider? crossoverSlider;
     private TextBox? crossoverNumber;
     private bool syncingCrossover;
+    private FontFamily EditorDigits => (FontFamily)FindResource("Digits");
     private static readonly string[] ChannelNames = ["立体声", "左声道", "右声道", "单声道混合"];
     private static readonly string[] FilterNames = ["Linkwitz-Riley", "Butterworth"];
 
@@ -30,7 +38,12 @@ public partial class MainWindow
         SyncPage.IsChecked = page == 2;
         crossoverSlider = null;
         crossoverNumber = null;
+        crossoverChoices.Clear();
         diagnosticValues.Clear();
+        embeddedGraphicEq = null;
+        realtimeSpectrum = null;
+        realtimeLeftPeak = null;
+        realtimeRightPeak = null;
         Editor.Children.Clear();
         Editor.RowDefinitions.Clear();
         if (page == 1) BuildEqualizer();
@@ -38,14 +51,21 @@ public partial class MainWindow
         else BuildParameters();
     }
 
+    private void AddEditorRow(FrameworkElement content, GridLength height)
+    {
+        Grid.SetRow(content, Editor.RowDefinitions.Count);
+        Editor.RowDefinitions.Add(new RowDefinition { Height = height });
+        Editor.Children.Add(content);
+    }
+
+    private void EditorDivider() => AddEditorRow(new Border { Background = BrushFor("Line") }, new GridLength(1));
+
     private Grid NewRow(params double[] widths)
     {
         var row = new Grid { VerticalAlignment = VerticalAlignment.Center };
         foreach (var width in widths)
             row.ColumnDefinitions.Add(new ColumnDefinition { Width = width == 0 ? new GridLength(1, GridUnitType.Star) : new GridLength(width) });
-        Grid.SetRow(row, Editor.RowDefinitions.Count);
-        Editor.RowDefinitions.Add(new RowDefinition());
-        Editor.Children.Add(row);
+        AddEditorRow(row, new GridLength(1, GridUnitType.Star));
         return row;
     }
 
@@ -59,6 +79,8 @@ public partial class MainWindow
     }
 
     private TextBlock Caption(string text) => new() { Text = text, Style = (Style)FindResource("Caption") };
+
+    private TextBlock EditorReadout(string text) => new() { Text = text, Style = (Style)FindResource("Readout") };
 
     private static ComboBox Selector(string[] items, int selectedIndex, Action<int> changed)
     {
@@ -77,7 +99,7 @@ public partial class MainWindow
         var input = new TextBox
         {
             Text = Format(value, digits), HorizontalContentAlignment = HorizontalAlignment.Right,
-            MinHeight = 27, FontSize = 13, MaxLength = 10, Padding = new Thickness(5, 2, 5, 2),
+            MinHeight = 27, FontFamily = EditorDigits, FontSize = 14, MaxLength = 10, Padding = new Thickness(5, 2, 5, 2),
             ToolTip = $"{min} ～ {max}    回车确认，↑ ↓ 微调"
         };
         string confirmed = input.Text;
@@ -128,7 +150,7 @@ public partial class MainWindow
     {
         double ToSlider(double raw) => logarithmic ? Math.Log10(raw + 1) : raw;
         double FromSlider(double raw) => logarithmic ? Math.Pow(10, raw) - 1 : raw;
-        var slider = Put(row, column, Fader(ToSlider(minimum), ToSlider(maximum), ToSlider(value), logarithmic ? 0 : Math.Pow(10, -digits)), 13);
+        var slider = Put(row, column, Fader(ToSlider(minimum), ToSlider(maximum), ToSlider(value), logarithmic ? 0 : Math.Pow(10, -digits)), FaderGap);
         bool setting = false;
         var input = Put(row, column + 1, Number(value, minimum, maximum, digits, next =>
         {
@@ -161,47 +183,67 @@ public partial class MainWindow
         if (crossoverSlider != null) crossoverSlider.Value = Math.Log10(settings.CrossoverHz + 1);
         if (crossoverNumber != null) crossoverNumber.Text = Format(settings.CrossoverHz, 0);
         syncingCrossover = false;
+        UpdateCrossoverChoices();
     }
+
+    private void UpdateCrossoverChoices()
+    {
+        foreach (var (frequency, button) in crossoverChoices)
+            button.Style = (Style)FindResource(settings.CrossoverHz == frequency ? "Primary" : typeof(Button));
+    }
+
+    private Grid ParameterRow(params double[] controlWidths) =>
+        NewRow([EditorLabelWidth, 0, 82, 36, .. controlWidths, 210 - controlWidths.Sum()]);
 
     private void BuildParameters()
     {
         bool linked = settings.Mode == RoutingMode.Crossover && selected < 2;
-        var gain = NewRow(78, 0, 78, 40, 51, 134);
-        Put(gain, 0, Caption("软件增益"));
+        var gain = ParameterRow(72);
+        Put(gain, 0, new TextBlock { Text = "软件增益" });
         Pair(gain, 1, Current.GainDb, -60, 12, 1, value => UpdateCurrent(Current with { GainDb = value }));
-        Put(gain, 3, Caption("dB"));
+        Put(gain, 3, EditorReadout("dB"));
         Put(gain, 4, Caption("声道"));
         var channel = Put(gain, 5, Selector(ChannelNames, (int)Current.Channel, index =>
             UpdateCurrent(Current with { Channel = (ChannelMode)index }, true, true)));
         channel.IsEnabled = !linked;
-        var delay = NewRow(78, 0, 78, 40, 59, 64, 62);
-        Put(delay, 0, Caption("延迟补偿"));
+        var delay = ParameterRow(72, 72);
+        Put(delay, 0, new TextBlock { Text = "延迟补偿" });
         Pair(delay, 1, Current.DelayMs, 0, 2000, 2, value => UpdateCurrent(Current with { DelayMs = value }), true);
-        Put(delay, 3, Caption("ms"));
+        Put(delay, 3, EditorReadout("ms"));
         foreach ((int column, string label, double amount) in new[] { (4, "−0.1", -0.1), (5, "+0.1", 0.1), (6, "归零", 0d) })
         {
-            var adjust = Put(delay, column, new Button { Content = label, Padding = new Thickness(3), MinHeight = 28, FontSize = 12 });
+            var adjust = Put(delay, column, new Button
+            {
+                Content = label, Padding = new Thickness(3), MinHeight = 28, FontFamily = EditorDigits, FontSize = 13
+            });
             adjust.Click += (_, _) =>
             {
                 UpdateCurrent(Current with { DelayMs = amount == 0 ? 0 : Math.Round(Math.Clamp(Current.DelayMs + amount, 0, 2000), 2) });
                 BuildEditor();
             };
         }
+        EditorDivider();
         if (linked)
         {
-            var crossover = NewRow(78, 0, 78, 40, 185);
-            Put(crossover, 0, Caption("分频点"));
+            var crossover = ParameterRow();
+            Put(crossover, 0, new TextBlock { Text = "分频点" });
             Pair(crossover, 1, settings.CrossoverHz, 20, 20000, 0, SetCrossover, true, true);
-            Put(crossover, 3, Caption("Hz"));
-            Put(crossover, 4, Caption("Linkwitz-Riley    24 dB/oct"));
-            var choices = NewRow(78, 0, 0, 0, 0, 0, 0);
+            Put(crossover, 3, EditorReadout("Hz"));
+            Put(crossover, 4, EditorReadout("Linkwitz-Riley    24 dB/oct")).TextAlignment = TextAlignment.Center;
+            var choices = NewRow(EditorLabelWidth, 0, 0, 0, 0, 0, 0);
             Put(choices, 0, Caption("常用频率"));
             int column = 1;
             foreach (int hz in new[] { 50, 60, 80, 100, 120, 150 })
             {
-                var button = Put(choices, column++, new Button { Content = $"{hz} Hz", MinHeight = 28, FontSize = 12, Padding = new Thickness(3) });
+                var button = Put(choices, column++, new Button
+                {
+                    Content = $"{hz} Hz", MinHeight = 28, FontFamily = EditorDigits, FontSize = 13, Padding = new Thickness(3)
+                });
+                crossoverChoices.Add((hz, button));
                 button.Click += (_, _) => SetCrossover(hz);
             }
+            UpdateCrossoverChoices();
+            EditorDivider();
             Put(NewRow(0), 0, Caption(selected == 0
                 ? "第一路主箱 · 立体声高通。第二路低音将同步更新，拖动图表即可改变分频点。"
                 : "第二路低音 · 左右平均后低通。切换到自定义模式可独立设置滤波器和声道。"));
@@ -210,6 +252,7 @@ public partial class MainWindow
         {
             BuildFilter(true);
             BuildFilter(false);
+            EditorDivider();
             var footer = NewRow(0, 110);
             Put(footer, 0, Caption("同时启用高通和低通可组成带通。斜率单位为 dB/oct。"));
             var reset = Put(footer, 1, new Button { Content = "重置此路 DSP", FontSize = 12, MinHeight = 27, Padding = new Thickness(3) });
@@ -227,7 +270,7 @@ public partial class MainWindow
 
     private void BuildFilter(bool high)
     {
-        var row = NewRow(78, 0, 78, 40, 138, 76);
+        var row = ParameterRow(138);
         FilterSpec Spec() => high ? Current.HighPass : Current.LowPass;
         var filter = Spec();
         void Change(FilterSpec next, bool refresh)
@@ -246,7 +289,7 @@ public partial class MainWindow
             Change(next, true);
         };
         Pair(row, 1, filter.Frequency, 20, 20000, 0, frequency => Change(Spec() with { Frequency = frequency }, false), true);
-        Put(row, 3, Caption("Hz"));
+        Put(row, 3, EditorReadout("Hz"));
         Put(row, 4, Selector(FilterNames, (int)filter.Type, index =>
         {
             int slope = index == 0 && Spec().Slope is 6 or 18 ? 24 : Spec().Slope;
@@ -254,78 +297,151 @@ public partial class MainWindow
         }));
         int[] slopes = filter.Type == FilterType.LinkwitzRiley ? [12, 24, 36, 48] : [6, 12, 18, 24, 36, 48];
         Put(row, 5, Selector(slopes.Select(value => value.ToString()).ToArray(), Array.IndexOf(slopes, filter.Slope),
-            index => Change(Spec() with { Slope = slopes[index] }, false)));
+            index => Change(Spec() with { Slope = slopes[index] }, false))).FontFamily = EditorDigits;
         foreach (UIElement child in row.Children)
             if (Grid.GetColumn(child) != 0) child.IsEnabled = filter.Enabled;
     }
 
     private void BuildEqualizer()
     {
-        var header = NewRow(70, 114, 0, 82, 75);
+        Grid BandRow()
+        {
+            var row = NewRow(64, 104, 0, 82, 76);
+            Editor.RowDefinitions[^1].Height = new GridLength(38);
+            return row;
+        }
+        var header = BandRow();
+        Editor.RowDefinitions[0].Height = new GridLength(29);
         Put(header, 0, Caption("启用"));
-        Put(header, 1, Caption("中心频率 Hz"));
-        Put(header, 2, Caption("增益 dB"));
-        Put(header, 3, Caption("Q 值"));
-        var reset = Put(header, 4, new Button { Content = "重置", MinHeight = 23, Padding = new Thickness(1), FontSize = 12 });
+        Put(header, 1, Caption("中心频率 Hz")).TextAlignment = TextAlignment.Center;
+        Put(header, 2, Caption("峰值 EQ")).HorizontalAlignment = HorizontalAlignment.Left;
+        Put(header, 2, EditorReadout("0 dB"), FaderGap).TextAlignment = TextAlignment.Center;
+        var reset = Put(header, 2, new Button
+        {
+            Content = "重置", Width = 58, MinHeight = 23, Padding = new Thickness(1), FontSize = 12,
+            HorizontalAlignment = HorizontalAlignment.Right
+        }, FaderGap);
         reset.Click += (_, _) => UpdateCurrent(Current with { Eq = OutputSettings.DefaultEq() }, true);
+        Put(header, 3, Caption("增益 dB")).TextAlignment = TextAlignment.Center;
+        Put(header, 4, Caption("Q 值")).TextAlignment = TextAlignment.Center;
+        EditorDivider();
         for (int index = 0; index < Current.Eq.Length; index++)
         {
             int slot = index;
             var band = Current.Eq[slot];
-            var row = NewRow(70, 114, 0, 76, 82, 75);
+            var row = BandRow();
             void Change(EqBand next)
             {
                 var bands = Current.Eq.ToArray();
                 bands[slot] = next;
                 UpdateCurrent(Current with { Eq = bands });
             }
-            var check = Put(row, 0, new CheckBox { Content = (index + 1).ToString("00"), IsChecked = band.Enabled });
+            var check = Put(row, 0, new CheckBox
+            {
+                Content = (index + 1).ToString("00"), IsChecked = band.Enabled, FontFamily = EditorDigits, FontSize = 14
+            });
             check.Click += (_, _) => Change(Current.Eq[slot] with { Enabled = check.IsChecked == true });
             Put(row, 1, Number(band.Frequency, 20, 20000, 0, frequency => Change(Current.Eq[slot] with { Frequency = frequency })));
+            Put(row, 2, new Border
+            {
+                Width = 1, Height = 18, Background = BrushFor("Line"), IsHitTestVisible = false,
+                HorizontalAlignment = HorizontalAlignment.Center
+            }, FaderGap);
             Pair(row, 2, band.GainDb, -18, 18, 1, value => Change(Current.Eq[slot] with { GainDb = value }));
             Put(row, 4, Number(band.Q, 0.1, 20, 2, quality => Change(Current.Eq[slot] with { Q = quality })));
-            Put(row, 5, Caption("峰值 EQ"));
         }
+
+        EditorDivider();
+        var spectrumHeader = NewRow(0, 86, 86);
+        Editor.RowDefinitions[^1].Height = new GridLength(29);
+        Put(spectrumHeader, 0, Caption("实时播放频谱"));
+        realtimeLeftPeak = Put(spectrumHeader, 1, EditorReadout("L  -∞ dBFS"));
+        realtimeRightPeak = Put(spectrumHeader, 2, EditorReadout("R  -∞ dBFS"));
+        realtimeSpectrum = new RealtimeSpectrumPlot();
+        AddEditorRow(realtimeSpectrum, new GridLength(192));
+        realtimeSpectrum.Refresh(host.Status, running);
+
+        EditorDivider();
+        embeddedGraphicEq = new GraphicEqualizer();
+        embeddedGraphicEq.Edited += values =>
+        {
+            if (!SetGraphicEq(Current, values)) return;
+            embeddedGraphicEq.Refresh(Current, LastSweep(Current));
+        };
+        AddEditorRow(embeddedGraphicEq, new GridLength(360));
+        embeddedGraphicEq.Refresh(Current, LastSweep(Current));
     }
 
     private void BuildDiagnostics()
     {
         string[] labels = ["输出状态", "播放峰值", "缓冲水位", "速率校正", "缓冲欠载", "缓冲溢出"];
-        for (int index = 0; index < labels.Length; index += 2)
+        var readings = new UniformGrid { Columns = 2 };
+        var line = BrushFor("Line");
+        AddEditorRow(new Border
         {
-            var row = NewRow(85, 0, 85, 0);
-            for (int side = 0; side < 2; side++)
+            Child = readings, Background = BrushFor("Field"), BorderBrush = line,
+            BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(2)
+        }, new GridLength(3, GridUnitType.Star));
+        for (int index = 0; index < labels.Length; index++)
+        {
+            var cell = new DockPanel();
+            cell.Children.Add(Caption(labels[index]));
+            var reading = new TextBlock
             {
-                Put(row, side * 2, Caption(labels[index + side]));
-                diagnosticValues.Add(Put(row, side * 2 + 1, new TextBlock
-                {
-                    FontSize = 15, Foreground = ResponsePlot.ColorFor(selected), TextTrimming = TextTrimming.CharacterEllipsis
-                }));
-            }
+                Margin = new Thickness(10, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center,
+                FontFamily = EditorDigits, FontSize = 16, Foreground = BrushFor("Text"),
+                TextAlignment = TextAlignment.Right, TextTrimming = TextTrimming.CharacterEllipsis
+            };
+            cell.Children.Add(reading);
+            diagnosticValues.Add(reading);
+            readings.Children.Add(new Border
+            {
+                Child = cell, Padding = new Thickness(12, 0, 12, 0), BorderBrush = line,
+                BorderThickness = new Thickness(index % 2, index < 2 ? 0 : 1, 0, 0)
+            });
         }
-        var buffer = NewRow(85, 0, 73, 38);
-        Put(buffer, 0, Caption("目标缓冲"));
+        var buffer = NewRow(EditorLabelWidth, 0, 82, 36);
+        Put(buffer, 0, new TextBlock { Text = "目标缓冲" });
         Pair(buffer, 1, settings.BufferMs, 20, 200, 0, value => Commit(settings with { BufferMs = (int)value }));
-        Put(buffer, 3, Caption("ms"));
+        Put(buffer, 3, EditorReadout("ms"));
         buffer.IsEnabled = !running && !busy;
         var note = Put(NewRow(0), 0, Caption(""));
+        note.FontFamily = EditorDigits;
         note.TextWrapping = TextWrapping.Wrap;
         diagnosticValues.Add(note);
         UpdateDiagnostics(host.Status);
     }
 
+    private void UpdateRealtimeSpectrum(EngineStatus snapshot)
+    {
+        if (realtimeSpectrum == null) return;
+        realtimeSpectrum.Refresh(snapshot, running);
+        if (realtimeLeftPeak != null)
+            realtimeLeftPeak.Text = $"L  {RealtimePeak(snapshot.LeftPeak)} dBFS";
+        if (realtimeRightPeak != null)
+            realtimeRightPeak.Text = $"R  {RealtimePeak(snapshot.RightPeak)} dBFS";
+    }
+
+    private static string RealtimePeak(double value) => value > 0.000001
+        ? (20 * Math.Log10(value)).ToString("+0.0;-0.0;0.0", CultureInfo.InvariantCulture)
+        : "-∞";
+
     private void UpdateDiagnostics(EngineStatus snapshot)
     {
         if (diagnosticValues.Count < 7) return;
         var status = running ? snapshot.Routes.FirstOrDefault(route => route.Id == Current.Id) : null;
-        string peak = status?.Peak > 0.00001 ? $"{20 * Math.Log10(status.Peak):0.0} dBFS" : "−∞ dBFS";
+        string peak = PeakMeter.Reading(status?.Active == true ? status.Peak : null);
         diagnosticValues[0].Text = status?.Message ?? "未运行";
+        diagnosticValues[0].Foreground = BrushFor(status == null ? "Dim" : status.Active ? "Accent" : "Amber");
         diagnosticValues[0].ToolTip = diagnosticValues[0].Text;
         diagnosticValues[1].Text = status?.Clipped == true ? "削波保护" : peak;
-        diagnosticValues[2].Text = $"{status?.BufferedMs ?? 0:0.0} ms";
-        diagnosticValues[3].Text = $"{status?.DriftPpm ?? 0:+0.0;-0.0;0.0} ppm";
-        diagnosticValues[4].Text = $"{status?.Underruns ?? 0} 次";
-        diagnosticValues[5].Text = $"{status?.Overruns ?? 0} 次";
+        diagnosticValues[1].Foreground = status?.Clipped == true ? BrushFor("Red") : ResponsePlot.ColorFor(selected);
+        diagnosticValues[2].Text = status?.Active == true ? $"{status.BufferedMs:0.0} ms" : "— ms";
+        diagnosticValues[3].Text = status?.Active == true ? $"{status.DriftPpm:+0.0;-0.0;0.0} ppm" : "— ppm";
+        diagnosticValues[4].Text = status == null ? "—" : $"{status.Underruns} 次";
+        diagnosticValues[4].Foreground = BrushFor(status?.Underruns > 0 ? "Amber" : "Text");
+        diagnosticValues[5].Text = status == null ? "—" : $"{status.Overruns} 次";
+        diagnosticValues[5].Foreground = BrushFor(status?.Overruns > 0 ? "Amber" : "Text");
         string tracking = status != null && double.IsFinite(status.AlignmentErrorMs)
             ? $"设备时钟偏差 {status.AlignmentErrorMs:+0.00;-0.00;0.00} ms" : "缓冲水位跟踪";
         diagnosticValues[6].Text = running

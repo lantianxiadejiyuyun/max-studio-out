@@ -14,6 +14,7 @@ public sealed class AudioEngine : IDisposable
     private Route[] _routes = [];
     private EngineSettings? _settings;
     private SourceVolume? _sourceVolume;
+    private RealtimeSpectrumAnalyzer? _spectrum;
     private bool _disposed;
 
     public static DeviceInfo[] Enumerate() => AudioDevices.Enumerate();
@@ -79,6 +80,7 @@ public sealed class AudioEngine : IDisposable
 
         var solo = settings.Outputs.Any(output => output.Enabled && output.Solo);
         var master = Routing.Master(settings, _sourceVolume).Gain;
+        _spectrum ??= new RealtimeSpectrumAnalyzer();
         var devices = new HashSet<string>(AudioDevices.IdComparer);
         var retained = _routes.Where(route => route.Worker != null)
             .ToDictionary(route => route.Id, route => route.Worker!);
@@ -105,7 +107,7 @@ public sealed class AudioEngine : IDisposable
             }
             else
             {
-                worker = new RenderWorker(_capture, output, settings.BufferMs, gain);
+                worker = new RenderWorker(_capture, output, settings.BufferMs, gain, _spectrum);
                 start.Add(worker);
             }
             routes.Add(new Route(output.Id, worker, ""));
@@ -120,6 +122,16 @@ public sealed class AudioEngine : IDisposable
             worker.Dispose();
         foreach (var worker in start)
             worker.Start();
+        SelectSpectrumSource();
+    }
+
+    private void SelectSpectrumSource()
+    {
+        var active = _routes.Select(route => route.Worker)
+            .OfType<RenderWorker>()
+            .FirstOrDefault(worker => worker.ReadyForSpectrum);
+        foreach (var worker in _routes.Select(route => route.Worker).OfType<RenderWorker>())
+            worker.SetSpectrumSource(ReferenceEquals(worker, active));
     }
 
     public EngineStatus Snapshot()
@@ -128,6 +140,7 @@ public sealed class AudioEngine : IDisposable
             return new EngineStatus(false, "已停止", 0, 0, []);
 
         var routes = Array.ConvertAll(_routes, route => route.Snapshot());
+        SelectSpectrumSource();
         var source = _capture?.Source;
         var active = routes.Count(route => route.Active);
         var message = _capture == null ? "请选择输入设备" :
@@ -137,8 +150,19 @@ public sealed class AudioEngine : IDisposable
             Routing.Master(_settings, _sourceVolume).Muted ? "主音量已静音" :
             active == 0 ? "等待可用输出" :
             $"{(_settings.Loopback ? "回采" : "采集")}中 · {active} 路输出";
+        var peaks = _spectrum?.TakePeaks() ?? (0d, 0d);
+        var spectrum = _spectrum?.SnapshotChannels() ??
+            (Enumerable.Repeat(RealtimeSpectrumInfo.FloorDb, RealtimeSpectrumInfo.BinCount).ToArray(),
+             Enumerable.Repeat(RealtimeSpectrumInfo.FloorDb, RealtimeSpectrumInfo.BinCount).ToArray());
         return new EngineStatus(true, message, _capture?.TakePeak() ?? 0, source?.SampleRate ?? 0, routes,
-            _capture?.Discontinuities ?? 0, _capture?.SmoothedCuts ?? 0);
+            _capture?.Discontinuities ?? 0, _capture?.SmoothedCuts ?? 0)
+        {
+            SpectrumDb = spectrum.Left.Zip(spectrum.Right, Math.Max).ToArray(),
+            LeftSpectrumDb = spectrum.Left,
+            RightSpectrumDb = spectrum.Right,
+            LeftPeak = peaks.Left,
+            RightPeak = peaks.Right
+        };
     }
 
     public void Stop()
@@ -153,6 +177,8 @@ public sealed class AudioEngine : IDisposable
         _capture = null;
         _routes = [];
         _settings = null;
+        _spectrum?.Dispose();
+        _spectrum = null;
     }
 
     public void Dispose()

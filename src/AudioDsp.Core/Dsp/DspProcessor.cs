@@ -80,10 +80,12 @@ public sealed class DspProcessor
 
             if (_gainRemaining > 0)
                 _gain = --_gainRemaining == 0 ? _targetGain : _gain + _gainStep;
-            stereo[offset] = (float)(output.Left * _gain);
-            stereo[offset + 1] = (float)(output.Right * _gain);
+            stereo[offset] = ToSample(output.Left * _gain);
+            stereo[offset + 1] = ToSample(output.Right * _gain);
         }
     }
+
+    private static float ToSample(double value) => (float)Math.Clamp(value, float.MinValue, float.MaxValue);
 
     private Frame ReadDelay(RenderPlan plan)
     {

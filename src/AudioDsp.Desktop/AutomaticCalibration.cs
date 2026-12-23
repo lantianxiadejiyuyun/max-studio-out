@@ -41,8 +41,8 @@ public partial class MainWindow
         input.Children.Add(phone);
         var meterRow = Row(input, 90, 0, 114);
         Put(meterRow, 0, Caption("麦克风电平"));
-        var meter = Put(meterRow, 1, new PeakMeter { Height = 6, RangeDb = 105 });
-        var reading = Put(meterRow, 2, Caption("等待输入"));
+        var meter = Put(meterRow, 1, new PeakMeter { Height = 9, RangeDb = 105 });
+        var reading = Put(meterRow, 2, EditorReadout("等待输入"));
         reading.TextAlignment = TextAlignment.Right;
         var levelRow = Row(input, 90, 0, 114);
         Put(levelRow, 0, Caption("探测音量"));
@@ -51,7 +51,7 @@ public partial class MainWindow
             Minimum = -54, Maximum = -18, Value = -36, TickFrequency = 3,
             SmallChange = 3, LargeChange = 3, IsSnapToTickEnabled = true
         });
-        var db = Put(levelRow, 2, Caption("−36 dBFS"));
+        var db = Put(levelRow, 2, EditorReadout("−36 dBFS"));
         db.TextAlignment = TextAlignment.Right;
         db.Foreground = BrushFor("Accent");
         var ambientRow = Row(input, 0, 200);
@@ -60,17 +60,19 @@ public partial class MainWindow
             Content = "先采集 3 秒环境底噪，按频段扣除", IsChecked = true,
             ToolTip = "用于音量和 EQ。延迟按原始录音测量。"
         });
-        var floor = Put(ambientRow, 1, Caption(""));
+        var floor = Put(ambientRow, 1, EditorReadout(""));
         floor.TextAlignment = TextAlignment.Right;
         floor.Foreground = BrushFor("Accent");
 
         var outputPanel = Card();
-        var header = Row(outputPanel, 0, 106, 130, 90, 70);
+        int[] columns = [0, 110, 145, 88, 65];
+        var header = Row(outputPanel, columns);
         var all = Put(header, 0, new CheckBox { Content = "全部在线输出" });
-        Put(header, 1, Caption("设备音量变化"));
-        Put(header, 2, Caption("延迟变化  /  ms"));
-        Put(header, 3, Caption("信噪比"));
-        Put(header, 4, Caption("新增 EQ"));
+        Put(header, 1, Caption("设备音量变化")).TextAlignment = TextAlignment.Right;
+        Put(header, 2, Caption("延迟变化 / ms")).TextAlignment = TextAlignment.Right;
+        Put(header, 3, Caption("信噪比")).TextAlignment = TextAlignment.Right;
+        Put(header, 4, Caption("新增 EQ")).TextAlignment = TextAlignment.Right;
+        outputPanel.Children.Add(new Border { Height = 1, Background = BrushFor("Line"), Margin = new Thickness(0, 9, 0, 0) });
         var list = new StackPanel();
         outputPanel.Children.Add(list);
         var rows = new List<(CheckBox Check, string Id, TextBlock Volume, TextBlock Delay, TextBlock Snr, TextBlock Eq)>();
@@ -130,7 +132,7 @@ public partial class MainWindow
             {
                 row.Volume.Text = row.Snr.Text = row.Eq.Text = "—";
                 row.Eq.ToolTip = row.Volume.ToolTip = null;
-                row.Delay.Text = $"{Route(row.Id).DelayMs:0.##}";
+                row.Delay.Text = $"{Route(row.Id).DelayMs:0.00}";
             }
             var targets = Selected();
             Feedback(targets.Length switch
@@ -172,11 +174,12 @@ public partial class MainWindow
             list.Children.Clear();
             foreach (var route in outputs)
             {
-                var row = Row(list, 0, 106, 130, 90, 70);
+                var row = Row(list, columns);
                 string suffix = !route.Enabled ? "  [停用]" : route.Muted ? "  [静音]" : "";
                 var label = new TextBlock
                 {
-                    Text = $"{route.Name}{suffix}  ·  {route.DeviceName}", MaxWidth = 248,
+                    Text = $"{route.Name}{suffix}  ·  {route.DeviceName}",
+                    Foreground = ResponsePlot.ColorFor(Array.FindIndex(settings.Outputs, item => item.Id == route.Id)),
                     TextTrimming = TextTrimming.CharacterEllipsis
                 };
                 var check = Put(row, 0, new CheckBox
@@ -186,8 +189,14 @@ public partial class MainWindow
                         (!outputs.Any(item => item.Enabled && item.Solo) || route.Solo))
                 });
                 check.Click += (_, _) => Reset();
-                rows.Add((check, route.Id, Put(row, 1, Caption("")), Put(row, 2, Caption("")),
-                    Put(row, 3, Caption("")), Put(row, 4, Caption(""))));
+                TextBlock Reading(int column)
+                {
+                    var value = Put(row, column, EditorReadout(""));
+                    value.TextAlignment = TextAlignment.Right;
+                    value.Foreground = BrushFor("Text");
+                    return value;
+                }
+                rows.Add((check, route.Id, Reading(1), Reading(2), Reading(3), Reading(4)));
             }
             rebuilding = false;
             Reset();
@@ -206,12 +215,13 @@ public partial class MainWindow
             foreach (var change in plan.Changes)
             {
                 var item = change.Measurement;
+                RememberSweep(item.Output, item.Sweep);
                 if (item.Sweep.AmbientDb is double noise) floor.Text = $"环境底噪  {noise:F1} dBFS";
                 var row = rows.First(entry => entry.Id == item.Output.Id);
-                row.Volume.Text = $"{change.TargetDb - item.Level.Db:0.##} dB";
+                row.Volume.Text = $"{change.TargetDb - item.Level.Db:0.00} dB";
                 row.Volume.ToolTip = $"原 Windows 音量 {item.Level.Percent}%   ·   {item.Level.Db:F2} → {change.TargetDb:F2} dB";
-                row.Delay.Text = $"{item.Output.DelayMs:0.##} → {change.Proposed.DelayMs:0.##}";
-                row.Snr.Text = $"{item.Sweep.SignalToNoiseDb:0.#} dB";
+                row.Delay.Text = $"{item.Output.DelayMs:0.00} → {change.Proposed.DelayMs:0.00}";
+                row.Snr.Text = $"{item.Sweep.SignalToNoiseDb:0.0} dB";
                 row.Eq.Text = $"{item.Sweep.Corrections.Length} 段";
                 row.Eq.ToolTip = item.Sweep.Corrections.Length == 0 ? "没有可靠峰值或无空闲段" :
                     string.Join("\n", item.Sweep.Corrections.Select(band => $"{band.Frequency:0} Hz   {band.GainDb:F1} dB   Q {band.Q:0.##}"));
@@ -251,7 +261,7 @@ public partial class MainWindow
                     applied = plan;
                     pending = null;
                     Display(plan);
-                    Feedback("已应用校准。悬停可查看设备电平和 EQ 详情。关闭窗口前可还原上次校准。", "Accent");
+                    Feedback("已应用校准。回到主界面，选中输出并打开「60 段调音」查看实测 dB。关闭窗口前可还原。", "Accent");
                 }
             }
             catch (Exception error) { Feedback($"未能{(restore ? "还原" : "应用")} · {error.Message}", "Amber"); }

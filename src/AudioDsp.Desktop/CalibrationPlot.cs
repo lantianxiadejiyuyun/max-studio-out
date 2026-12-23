@@ -1,34 +1,96 @@
+using AudioDsp.Audio;
 using System.Globalization;
 using System.Windows;
 using System.Windows.Input;
 using System.Windows.Media;
+using static AudioDsp.Desktop.TuningPlotStyle;
 
 namespace AudioDsp.Desktop;
 
+internal static class TuningPlotStyle
+{
+    internal static readonly Brush Plot = ResponsePlot.MakeBrush("#0C1219");
+    internal static readonly Brush Field = ResponsePlot.MakeBrush("#10161D");
+    internal static readonly Brush Raised = ResponsePlot.MakeBrush("#28313C");
+    internal static readonly Brush Text = ResponsePlot.MakeBrush("#E7EDF4");
+    internal static readonly Brush Dim = ResponsePlot.MakeBrush("#A6B5C6");
+    internal static readonly Brush Amber = ResponsePlot.ColorFor(2);
+    internal static readonly Pen Frame = new(ResponsePlot.MakeBrush("#35404D"), 1);
+    internal static readonly Pen MinorGrid = new(ResponsePlot.MakeBrush("#202C38"), 1);
+    internal static readonly Pen MajorGrid = new(ResponsePlot.MakeBrush("#30404F"), 1);
+    internal static readonly Pen Zero = new(ResponsePlot.MakeBrush("#617589"), 1.2);
+    internal static readonly Pen Guide = new(Dim, 1) { DashStyle = DashStyles.Dash };
+    internal static readonly Pen Measured = new(ResponsePlot.ColorFor(0), 2) { LineJoin = PenLineJoin.Round };
+    internal static readonly Pen Predicted = new(ResponsePlot.ColorFor(1), 1.8)
+    {
+        DashStyle = new DashStyle([3, 2], 0), LineJoin = PenLineJoin.Round
+    };
+    internal static readonly Typeface Digits = new(Application.Current?.TryFindResource("Digits") as FontFamily ??
+        new FontFamily("Consolas, Microsoft YaHei UI"), FontStyles.Normal, FontWeights.Normal, FontStretches.Normal);
+
+    internal static string Decibels(double db) => double.IsFinite(db)
+        ? db.ToString("+0.0;-0.0;0.0", CultureInfo.InvariantCulture) : "—";
+
+    internal static string FrequencyLabel(double hz) => hz < 1000
+        ? hz.ToString("0.#", CultureInfo.InvariantCulture)
+        : (hz / 1000).ToString("0.###", CultureInfo.InvariantCulture) + "k";
+
+    internal static double GridPixel(double position, double dpi) => (Math.Floor(position * dpi) + 0.5) / dpi;
+
+    internal static Point TextOrigin(FormattedText label, double horizontal, double vertical, double anchor = 0.5)
+    {
+        double dpi = label.PixelsPerDip;
+        return new Point(Math.Round((horizontal - label.Width * anchor) * dpi) / dpi,
+            Math.Round((vertical - label.Height / 2) * dpi) / dpi);
+    }
+
+    internal static void DrawCurve(DrawingContext context, ResponsePoint[] points, Pen pen,
+        Func<ResponsePoint, double> level, Func<int, double> horizontal, Func<double, double> vertical)
+    {
+        var path = new StreamGeometry();
+        using (var geometry = path.Open())
+        {
+            bool connected = false;
+            for (int index = 0; index < points.Length; index++)
+            {
+                double db = level(points[index]);
+                if (!double.IsFinite(db))
+                {
+                    connected = false;
+                    continue;
+                }
+                var position = new Point(horizontal(index), vertical(db));
+                if (connected)
+                    geometry.LineTo(position, true, true);
+                else if (index + 1 == points.Length || !double.IsFinite(level(points[index + 1])))
+                    context.DrawEllipse(pen.Brush, null, position, 2.5, 2.5);
+                else
+                    geometry.BeginFigure(position, false, false);
+                connected = true;
+            }
+        }
+        path.Freeze();
+        context.DrawGeometry(null, pen, path);
+    }
+}
+
 internal sealed class CalibrationPlot : FrameworkElement
 {
-    private static readonly Pen Measured = new(ResponsePlot.ColorFor(0), 1.8);
-    private static readonly Pen Predicted = new(ResponsePlot.ColorFor(1), 1.8) { DashStyle = DashStyles.Dash };
-    private static readonly Pen GridLine = new(ResponsePlot.MakeBrush("#2C333E"), 1);
-    private static readonly Pen Zero = new(ResponsePlot.MakeBrush("#506171"), 1);
-    private static readonly Pen Guide = new(ResponsePlot.MakeBrush("#8898AD"), 1);
-    private static readonly Brush Dim = ResponsePlot.MakeBrush("#A0AABC");
-    private static readonly Brush Popup = ResponsePlot.MakeBrush("#252B35");
-    private static readonly Typeface Font = new("Segoe UI, Microsoft YaHei UI");
-    private const double Left = 48;
-    private const double Top = 24;
+    private static readonly Pen Marker = new(Plot, 1.5);
+    private const double Left = 52;
+    private const double Top = 30;
     private int low = 20;
     private int high = 20000;
     private double step = 6;
-    private AudioDsp.Audio.ResponsePoint[] data = [];
+    private ResponsePoint[] data = [];
     private DrawingGroup? drawing;
     private Point? cursor;
-    private double PlotWidth => ActualWidth - Left - 32;
-    private double PlotHeight => ActualHeight - Top - 25;
+    private double PlotWidth => ActualWidth - Left - 36;
+    private double PlotHeight => ActualHeight - Top - 28;
     private double Horizontal(double hz) => Left + Math.Log(hz / low) / Math.Log((double)high / low) * PlotWidth;
     private double Vertical(double db) => Top + (2 - db / step) * PlotHeight / 4;
 
-    internal void Refresh(int lowHz, int highHz, IReadOnlyList<AudioDsp.Audio.ResponsePoint>? points)
+    internal void Refresh(int lowHz, int highHz, IReadOnlyList<ResponsePoint>? points)
     {
         if (lowHz <= 0 || highHz <= lowHz)
             (lowHz, highHz, points) = (20, 20000, null);
@@ -52,42 +114,77 @@ internal sealed class CalibrationPlot : FrameworkElement
         base.OnRenderSizeChanged(sizeInfo);
     }
 
+    protected override void OnDpiChanged(DpiScale oldDpi, DpiScale newDpi)
+    {
+        drawing = null;
+        base.OnDpiChanged(oldDpi, newDpi);
+    }
+
     private void Label(DrawingContext context, string text, double horizontal, double vertical, Brush? brush = null, double anchor = 0.5)
     {
-        var formatted = new FormattedText(text, CultureInfo.InvariantCulture, FlowDirection.LeftToRight, Font,
-            11.5, brush ?? Dim, VisualTreeHelper.GetDpi(this).PixelsPerDip);
-        context.DrawText(formatted, new Point(horizontal - formatted.Width * anchor, vertical));
+        var formatted = new FormattedText(text, CultureInfo.InvariantCulture, FlowDirection.LeftToRight, Digits,
+            12, brush ?? Dim, VisualTreeHelper.GetDpi(this).PixelsPerDip);
+        context.DrawText(formatted, TextOrigin(formatted, horizontal, vertical, anchor));
     }
 
     private DrawingGroup BuildPlot()
     {
         var result = new DrawingGroup();
         using var context = result.Open();
-        context.DrawRectangle(Brushes.Transparent, null, new Rect(RenderSize));
-        Label(context, "相对 dB", Left - 7, 0, anchor: 1);
-        for (int index = -2; index <= 2; index++)
+        context.DrawRoundedRectangle(Plot, Frame, new Rect(0.5, 0.5, ActualWidth - 1, ActualHeight - 1), 2, 2);
+        double dpi = VisualTreeHelper.GetDpi(this).PixelsPerDip;
+        double right = Left + PlotWidth;
+        Label(context, "dB", Left - 9, 14, anchor: 1);
+        context.DrawLine(Measured, new(Left + 10, 14), new(Left + 34, 14));
+        Label(context, "实测", Left + 40, 14, Measured.Brush, 0);
+        context.DrawLine(Predicted, new(Left + 84, 14), new(Left + 108, 14));
+        Label(context, "预测", Left + 114, 14, Predicted.Brush, 0);
+        Label(context, "Hz", 17, Top + PlotHeight + 13);
+        DrawFrequencyGrid(context, dpi);
+        for (int index = -4; index <= 4; index++)
         {
-            double gain = index * step;
-            double ordinate = Vertical(gain);
-            context.DrawLine(index == 0 ? Zero : GridLine, new(Left, ordinate), new(Left + PlotWidth, ordinate));
-            Label(context, gain.ToString("+0;-0;0"), Left - 7, ordinate - 8, anchor: 1);
+            double gain = index * 0.5 * step;
+            double ordinate = GridPixel(Vertical(gain), dpi);
+            var grid = index == 0 ? Zero : index % 2 == 0 ? MajorGrid : MinorGrid;
+            context.DrawLine(grid, new(Left - 4, ordinate), new(right, ordinate));
+            if (index % 2 == 0)
+                Label(context, gain.ToString("+0;-0;0", CultureInfo.InvariantCulture), Left - 9, ordinate, index == 0 ? Text : Dim, 1);
         }
 
-        void Tick(double hz)
+        if (data.Any(point => double.IsFinite(point.MeasuredDb) || double.IsFinite(point.PredictedDb)))
         {
-            double pixel = Horizontal(hz);
-            context.DrawLine(GridLine, new(pixel, Top), new(pixel, Top + PlotHeight));
-            Label(context, hz % 1000 == 0 ? $"{hz / 1000}k" : $"{hz}", pixel, Top + PlotHeight + 6);
+            double Pixel(int index) => Horizontal(data[index].Frequency);
+            context.PushClip(new RectangleGeometry(new Rect(Left - 3, Top - 3, PlotWidth + 6, PlotHeight + 6)));
+            DrawCurve(context, data, Measured, point => point.MeasuredDb, Pixel, Vertical);
+            DrawCurve(context, data, Predicted, point => point.PredictedDb, Pixel, Vertical);
+            context.Pop();
+        }
+        else
+        {
+            double center = Left + PlotWidth / 2;
+            context.DrawRoundedRectangle(Field, Frame, new Rect(center - 58, Vertical(0) - 14, 116, 28), 2, 2);
+            Label(context, data.Length == 0 ? "测量后显示频响" : "信噪比不足", center, Vertical(0));
+        }
+        return result;
+    }
+
+    private void DrawFrequencyGrid(DrawingContext context, double dpi)
+    {
+        double right = Left + PlotWidth;
+        double bottom = Top + PlotHeight;
+        void Tick(double hz, bool major)
+        {
+            double pixel = GridPixel(Horizontal(hz), dpi);
+            context.DrawLine(major ? MajorGrid : MinorGrid, new(pixel, Top), new(pixel, major ? bottom + 4 : bottom));
+            if (major) Label(context, FrequencyLabel(hz), pixel, bottom + 13);
         }
 
-        Tick(low);
+        Tick(low, true);
         double last = Left;
-        double[] multiples = ((double)high / low) switch
-        {
-            > 30 => [1, 2, 5],
-            > 6 => [1, 1.5, 2, 3, 4, 5, 6, 8],
-            _ => [1, 1.2, 1.5, 1.8, 2, 2.5, 3, 4, 5, 6, 7, 8, 9]
-        };
+        double ratio = (double)high / low;
+        double[] multiples = ratio > 6
+            ? [1, 1.5, 2, 3, 4, 5, 6, 7, 8, 9]
+            : [1, 1.2, 1.5, 1.8, 2, 2.5, 3, 4, 5, 6, 7, 8, 9];
         for (double decade = 1; decade < high; decade *= 10)
         {
             foreach (double multiple in multiples)
@@ -95,53 +192,13 @@ internal sealed class CalibrationPlot : FrameworkElement
                 double hz = decade * multiple;
                 if (hz <= low || hz >= high) continue;
                 double pixel = Horizontal(hz);
-                if (pixel - last < 44 || Left + PlotWidth - pixel < 44) continue;
-                Tick(hz);
-                last = pixel;
+                if (pixel - last < 6 || right - pixel < 6) continue;
+                bool major = (ratio <= 30 || multiple is 1 or 2 or 5) && pixel - last >= 48 && right - pixel >= 48;
+                Tick(hz, major);
+                if (major) last = pixel;
             }
         }
-        Tick(high);
-        Label(context, "Hz", ActualWidth - 1, Top + PlotHeight + 6, anchor: 1);
-        if (data.Any(point => double.IsFinite(point.MeasuredDb) || double.IsFinite(point.PredictedDb)))
-        {
-            DrawCurve(context, Measured, point => point.MeasuredDb);
-            DrawCurve(context, Predicted, point => point.PredictedDb);
-        }
-        else
-        {
-            double center = Left + PlotWidth / 2;
-            context.DrawRoundedRectangle(Popup, null, new Rect(center - 58, Vertical(0) - 13, 116, 26), 5, 5);
-            Label(context, data.Length == 0 ? "测量后显示频响" : "信噪比不足", center, Vertical(0) - 8);
-        }
-        return result;
-    }
-
-    private void DrawCurve(DrawingContext context, Pen pen, Func<AudioDsp.Audio.ResponsePoint, double> level)
-    {
-        var path = new StreamGeometry();
-        using (var geometry = path.Open())
-        {
-            bool connected = false;
-            for (int index = 0; index < data.Length; index++)
-            {
-                double db = level(data[index]);
-                if (!double.IsFinite(db))
-                {
-                    connected = false;
-                    continue;
-                }
-                var position = new Point(Horizontal(data[index].Frequency), Vertical(db));
-                if (connected)
-                    geometry.LineTo(position, true, true);
-                else if (index + 1 == data.Length || !double.IsFinite(level(data[index + 1])))
-                    context.DrawEllipse(pen.Brush, null, position, 2, 2);
-                else
-                    geometry.BeginFigure(position, false, false);
-                connected = true;
-            }
-        }
-        path.Freeze();
-        context.DrawGeometry(null, pen, path);
+        Tick(high, true);
     }
 
     protected override void OnRender(DrawingContext context)
@@ -153,20 +210,26 @@ internal sealed class CalibrationPlot : FrameworkElement
         var nearest = data.MinBy(point => Math.Abs(Horizontal(point.Frequency) - position.X))!;
         double pixel = Horizontal(nearest.Frequency);
         context.DrawLine(Guide, new(pixel, Top), new(pixel, Top + PlotHeight));
-        double left = pixel + 138 <= ActualWidth ? pixel + 10 : Math.Max(0, pixel - 138);
-        context.DrawRoundedRectangle(Popup, GridLine, new Rect(left, Top + 5, 128, 60), 5, 5);
-        Label(context, $"{nearest.Frequency:0.##} Hz", left + 10, Top + 9, Brushes.White, 0);
+        const double width = 146;
+        double left = pixel + width + 12 <= ActualWidth ? pixel + 10 : Math.Max(2, pixel - width - 10);
+        double top = Top + 6;
+        context.DrawRoundedRectangle(Raised, Frame, new Rect(left, top, width, 66), 2, 2);
+        Label(context, FormattableString.Invariant($"{nearest.Frequency:0.##} Hz"), left + 10, top + 13, Text, 0);
 
         void Value(string name, double db, Pen pen, double offset)
         {
             if (double.IsFinite(db))
-                context.DrawEllipse(pen.Brush, null, new(pixel, Vertical(db)), 3.5, 3.5);
-            string value = double.IsFinite(db) ? $"{db:+0.0;-0.0;0.0} dB" : "信噪比不足";
-            Label(context, $"{name}   {value}", left + 10, Top + offset, pen.Brush, 0);
+            {
+                double radius = pen == Measured ? 5 : 3.5;
+                context.DrawEllipse(pen.Brush, Marker, new(pixel, Vertical(db)), radius, radius);
+            }
+            string value = double.IsFinite(db) ? $"{Decibels(db)} dB" : "无有效读数";
+            Label(context, name, left + 10, top + offset, pen.Brush, 0);
+            Label(context, value, left + width - 10, top + offset, double.IsFinite(db) ? pen.Brush : Dim, 1);
         }
 
-        Value("实测", nearest.MeasuredDb, Measured, 27);
-        Value("预测", nearest.PredictedDb, Predicted, 44);
+        Value("实测", nearest.MeasuredDb, Measured, 33);
+        Value("预测", nearest.PredictedDb, Predicted, 52);
     }
 
     protected override void OnMouseMove(MouseEventArgs args)

@@ -39,7 +39,7 @@ internal static class DelayCalibration
         var measured = outputs.Select((output, index) =>
         {
             var cuts = new[] { new EqBand(true, 190 + index * 250, -3.2, 1.7) };
-            var sweep = new SweepResult([new ResponsePoint(500, 0, 0)], cuts, 31.8 + index * 2.5)
+            var sweep = new SweepResult([new(125, -2, -2), new(500, 0, 0), new(1000, 1, 1)], cuts, 31.8 + index * 2.5)
             { LevelDb = -18 - index * 3.5, AmbientDb = filterAmbient ? -62.8 : null };
             return new RouteMeasurement(output, sweep, index * 7.25, new EndpointLevel(-8, -64, 0.25, 78, false));
         }).ToArray();
@@ -58,7 +58,8 @@ internal static class DelayCalibration
         Plays.Add((id,kind,hz));
         return Task.CompletedTask;
     }
-    public static Task PreviewSweepAsync(OutputSettings output, int low, int high, int db, CancellationToken token)
+    public static Task PreviewSweepAsync(OutputSettings output, int low, int high, int db, CancellationToken token,
+        AudioDsp.Audio.SweepChannel channel = AudioDsp.Audio.SweepChannel.Stereo)
     {
         LastSweepId = output.DeviceId;
         return Task.CompletedTask;
@@ -73,10 +74,12 @@ internal static class DelayCalibration
         IProgress<string> progress, CancellationToken token, bool bass, int db, IProgress<float> levels) =>
         Task.FromResult(new CalibrationResult(6.5, 0.97, "手机测量成功"));
     public static Task<SweepResult> MeasureSweepAsync(IRemoteMicrophone phone, OutputSettings output, int low, int high, int db,
-        IProgress<string> progress, IProgress<float> meter, CancellationToken token, bool filterAmbient) =>
-        MeasureSweepAsync("phone", output, low, high, db, progress, meter, token, filterAmbient);
+        IProgress<string> progress, IProgress<float> meter, CancellationToken token, bool filterAmbient,
+        AudioDsp.Audio.SweepChannel channel = AudioDsp.Audio.SweepChannel.Stereo) =>
+        MeasureSweepAsync("phone", output, low, high, db, progress, meter, token, filterAmbient, channel);
     public static Task<SweepResult> MeasureSweepAsync(string mic, OutputSettings output, int low, int high, int db,
-        IProgress<string> progress, IProgress<float> meter, CancellationToken token, bool filterAmbient)
+        IProgress<string> progress, IProgress<float> meter, CancellationToken token, bool filterAmbient,
+        AudioDsp.Audio.SweepChannel channel = AudioDsp.Audio.SweepChannel.Stereo)
     {
         var type = typeof(SweepResult).Assembly.GetType("AudioDsp.Audio.SweepSignal")!;
         var privateMember = System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance;
@@ -85,7 +88,8 @@ internal static class DelayCalibration
         room.Eq[0] = new EqBand(true, 240, 7, 2.5);
         room.Eq[1] = new EqBand(true, 1100, -3, 3);
         room.Eq[2] = new EqBand(true, 2400, 5, 1.5);
-        var samples = (float[])type.GetMethod("CreateOutput",privateMember)!.Invoke(sweep,[48000,1,room])!;
+        var samples = (float[])type.GetMethod("CreateOutput",privateMember)!.Invoke(sweep,
+            [48000,1,room,AudioDsp.Audio.SweepChannel.Stereo])!;
         var measured = (SweepResult)type.GetMethod("Analyze",privateMember)!.Invoke(sweep,[samples,48000,48000,output,token,null])!;
         return Task.FromResult(measured with { AmbientDb = filterAmbient ? -64.7 : null });
     }

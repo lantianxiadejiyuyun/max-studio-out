@@ -4,10 +4,19 @@ using System.Numerics;
 namespace AudioDsp.Audio;
 
 public sealed record ResponsePoint(double Frequency, double MeasuredDb, double PredictedDb);
+public enum SweepChannel
+{
+    Stereo,
+    Left,
+    Right
+}
+
 public sealed record SweepResult(ResponsePoint[] Points, EqBand[] Corrections, double SignalToNoiseDb)
 {
     public double LevelDb { get; init; } = double.NaN;
     public double? AmbientDb { get; init; }
+    public int OutputSampleRate { get; init; } = 48000;
+    public SweepChannel Channel { get; init; } = SweepChannel.Stereo;
 }
 
 internal sealed class SweepSignal
@@ -54,7 +63,7 @@ internal sealed class SweepSignal
         return samples;
     }
 
-    internal float[] CreateOutput(int rate, int channels, OutputSettings output)
+    internal float[] CreateOutput(int rate, int channels, OutputSettings output, SweepChannel channel = SweepChannel.Stereo)
     {
         ValidateRate(rate);
         if (channels is not (1 or 2)) throw new ArgumentOutOfRangeException(nameof(channels));
@@ -64,7 +73,10 @@ internal sealed class SweepSignal
         var mono = Reference(rate);
         var stereo = new float[mono.Length * 2];
         for (int frame = 0; frame < mono.Length; frame++)
-            stereo[2 * frame] = stereo[2 * frame + 1] = mono[frame];
+        {
+            stereo[2 * frame] = channel == SweepChannel.Right ? 0 : mono[frame];
+            stereo[2 * frame + 1] = channel == SweepChannel.Left ? 0 : mono[frame];
+        }
         var processor = new DspProcessor(rate, output with { GainDb = 0, DelayMs = 0, Invert = false });
         processor.Process(stereo, 1);
         double peak = stereo.Max(Math.Abs);
@@ -72,11 +84,18 @@ internal sealed class SweepSignal
             throw new InvalidOperationException("分频或均衡后扫频信号异常，请检查本路设置。");
         double trim = Math.Min(1, amplitude / peak);
         outputTrimDb = 20 * Math.Log10(trim);
-        var result = channels == 2 ? stereo : mono;
-        int stride = 2 / channels;
-        for (int index = 0; index < result.Length; index++)
-            result[index] = (float)(stereo[index * stride] * trim);
-        return result;
+        if (channels == 1)
+        {
+            for (int index = 0; index < mono.Length; index++)
+            {
+                int source = 2 * index + (channel == SweepChannel.Right ? 1 : 0);
+                mono[index] = (float)(stereo[source] * trim);
+            }
+            return mono;
+        }
+        for (int index = 0; index < stereo.Length; index++)
+            stereo[index] = (float)(stereo[index] * trim);
+        return stereo;
     }
 
     internal SweepResult Analyze(float[] recording, int sampleRate, int outputRate, OutputSettings output,
@@ -134,7 +153,8 @@ internal sealed class SweepSignal
         return new SweepResult(points, corrections, snr)
         {
             LevelDb = median - outputTrimDb,
-            AmbientDb = ambient?.LevelDb
+            AmbientDb = ambient?.LevelDb,
+            OutputSampleRate = outputRate
         };
     }
 

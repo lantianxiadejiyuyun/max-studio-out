@@ -4,162 +4,315 @@
         xmlns:local="clr-namespace:AudioDsp.Desktop"
         Style="{StaticResource Surface}" Title="AudioDSP  ·  多设备音频控制台"
         Width="1240" Height="872" MinWidth="940" MinHeight="620" WindowStartupLocation="CenterScreen">
-    <ScrollViewer Background="{StaticResource Base}" HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Auto" CanContentScroll="False">
-        <Grid Margin="22,16,22,12" MinWidth="1010" MinHeight="682">
-            <Grid.RowDefinitions>
-                <RowDefinition Height="Auto"/>
-                <RowDefinition Height="Auto"/>
-                <RowDefinition Height="0.86*" MinHeight="176"/>
-                <RowDefinition Height="1.15*" MinHeight="368"/>
-                <RowDefinition Height="Auto"/>
-            </Grid.RowDefinitions>
-            <DockPanel Margin="0,0,0,15">
-                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
-                    <TextBlock x:Name="PresetName" Style="{StaticResource Caption}" MaxWidth="110" TextTrimming="CharacterEllipsis" Margin="0,0,10,0"/>
-                    <Button Content="载入预设" Click="LoadPreset"/>
-                    <Button Content="另存预设" Click="SavePreset" Margin="7,0"/>
-                    <Button Content="全部设备音量" x:Name="Volumes" Click="OpenDeviceVolumes" Margin="0,0,7,0"/>
-                    <Button Content="试听与校准" Click="OpenCalibration" Margin="0,0,7,0" ToolTip="试听测试声音、检查麦克风或测量两路相对延迟"/>
-                    <Button Content="扫频校准" Click="OpenSweepCalibration" Margin="0,0,7,0" ToolTip="试听对数扫频，测量单路频响并查看均衡建议"/>
-                    <Button Content="一键校准" Click="OpenAutomaticCalibration" Margin="0,0,7,0" Foreground="{StaticResource Accent}" ToolTip="用手机扫码或电脑麦克风，自动匹配设备音量、延迟和 EQ"/>
-                    <Button Content="设置" Click="OpenSettings"/>
+    <Window.Resources>
+        <DataTemplate x:Key="DeviceLabel">
+            <TextBlock Text="{Binding Display}" TextTrimming="CharacterEllipsis"/>
+        </DataTemplate>
+        <Style TargetType="GridSplitter">
+            <Setter Property="HorizontalAlignment" Value="Stretch"/>
+            <Setter Property="VerticalAlignment" Value="Stretch"/>
+            <Setter Property="ResizeBehavior" Value="PreviousAndNext"/>
+            <Setter Property="KeyboardIncrement" Value="8"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="GridSplitter">
+                        <Border Background="Transparent">
+                            <Border x:Name="Grip" Width="36" Height="2" Background="{StaticResource Edge}" CornerRadius="1"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="ResizeDirection" Value="Columns">
+                                <Setter TargetName="Grip" Property="Width" Value="2"/>
+                                <Setter TargetName="Grip" Property="Height" Value="36"/>
+                            </Trigger>
+                            <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Grip" Property="Background" Value="{StaticResource Accent}"/></Trigger>
+                            <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Grip" Property="Background" Value="{StaticResource Accent}"/></Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+        <DataTemplate x:Key="IconLabel">
+            <StackPanel Orientation="Horizontal">
+                <Path Width="16" Height="16" Margin="0,0,7,0" VerticalAlignment="Center"
+                      Stroke="{Binding Foreground,RelativeSource={RelativeSource AncestorType=Button}}"
+                      Data="{Binding Tag,RelativeSource={RelativeSource AncestorType=Button}}"
+                      StrokeThickness="1.4" StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round"/>
+                <TextBlock Text="{Binding}" VerticalAlignment="Center"/>
+            </StackPanel>
+        </DataTemplate>
+        <Style x:Key="Command" TargetType="Button" BasedOn="{StaticResource ToolButton}">
+            <Setter Property="ContentTemplate" Value="{StaticResource IconLabel}"/>
+        </Style>
+        <Style x:Key="LabelCode" TargetType="TextBlock" BasedOn="{StaticResource Readout}">
+            <Setter Property="FontWeight" Value="Bold"/>
+            <Setter Property="Foreground" Value="{StaticResource Accent}"/>
+            <Setter Property="Margin" Value="0,0,8,0"/>
+        </Style>
+        <Style x:Key="PageTab" TargetType="ToggleButton" BasedOn="{StaticResource {x:Type ToggleButton}}">
+            <Setter Property="Padding" Value="13,0"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ToggleButton">
+                        <Border Background="Transparent" Padding="{TemplateBinding Padding}" x:Name="Tab"
+                                BorderThickness="0,0,0,2" BorderBrush="Transparent">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Tab" Property="Background" Value="{StaticResource Raised}"/>
+                            </Trigger>
+                            <Trigger Property="IsChecked" Value="True">
+                                <Setter TargetName="Tab" Property="BorderBrush" Value="{Binding BorderBrush,RelativeSource={RelativeSource TemplatedParent}}"/>
+                            </Trigger>
+                            <Trigger Property="IsKeyboardFocused" Value="True">
+                                <Setter TargetName="Tab" Property="Background" Value="{StaticResource Edge}"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+            <Style.Triggers>
+                <Trigger Property="IsChecked" Value="True">
+                    <Setter Property="Foreground" Value="{Binding BorderBrush,RelativeSource={RelativeSource Self}}"/>
+                    <Setter Property="FontWeight" Value="SemiBold"/>
+                </Trigger>
+            </Style.Triggers>
+        </Style>
+    </Window.Resources>
+    <DockPanel>
+        <Border DockPanel.Dock="Top" Style="{StaticResource StripHeader}" Background="#181E26" Padding="14,0,8,0" Height="47">
+            <DockPanel>
+                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                    <Button Content="试听与校准" Style="{StaticResource Command}" Click="OpenCalibration"
+                            Tag="M 2 10 V 8 A 6 6 0 0 1 14 8 V 10 M 2 9 H 5 V 14 H 3 Q 2 14 2 13 Z M 14 9 H 11 V 14 H 13 Q 14 14 14 13 Z"
+                            ToolTip="试听测试声音、检查麦克风或测量两路相对延迟"/>
+                    <Button Content="扫频校准" Style="{StaticResource Command}" Click="OpenSweepCalibration"
+                            Tag="M 1 2 V 14 H 15 M 3 9 C 5 9 5 4 7 4 S 9 12 11 10 L 14 5"
+                            ToolTip="试听对数扫频，测量单路频响并查看均衡建议"/>
+                    <Button Content="一键校准" Style="{StaticResource Command}" Foreground="{StaticResource Accent}" Click="OpenAutomaticCalibration"
+                            Tag="M 2.5 8 A 5.5 5.5 0 1 1 13.5 8 A 5.5 5.5 0 1 1 2.5 8 M 8 0.8 V 4.5 M 8 11.5 V 15.2 M 0.8 8 H 4.5 M 11.5 8 H 15.2 M 7.5 8 H 8.5"
+                            ToolTip="用手机扫码或电脑麦克风，自动匹配设备音量、延迟和 EQ"/>
+                    <Border Style="{StaticResource Divider}"/>
+                    <Button Content="设置" Style="{StaticResource Command}" Click="OpenSettings"
+                            Tag="M 1 4 H 4 M 7 4 H 15 M 4 2 H 7 V 6 H 4 Z M 1 12 H 9 M 12 12 H 15 M 9 10 H 12 V 14 H 9 Z"/>
                 </StackPanel>
-                <StackPanel Orientation="Horizontal">
-                    <Border Background="{StaticResource Accent}" CornerRadius="9" Width="36" Height="36">
-                        <Path Stroke="#102720" StrokeThickness="2.5" StrokeStartLineCap="Round" StrokeEndLineCap="Round"
-                              HorizontalAlignment="Center" VerticalAlignment="Center" Data="M 1,9 L 1,14 M 6,5 L 6,18 M 11,1 L 11,22 M 16,7 L 16,16 M 21,10 L 21,13"/>
-                    </Border>
-                    <TextBlock Text="AudioDSP" Margin="11,0,14,0" FontSize="23" FontWeight="SemiBold" VerticalAlignment="Center"/>
-                    <Border Background="{StaticResource Raised}" Padding="10,5" CornerRadius="12" VerticalAlignment="Center">
-                        <StackPanel Orientation="Horizontal">
-                            <Ellipse x:Name="StatusLight" Fill="{StaticResource Dim}" Height="7" Width="7" Margin="0,0,7,0"/>
-                            <TextBlock x:Name="RunState" Text="准备中" Style="{StaticResource Caption}"/>
-                        </StackPanel>
-                    </Border>
+                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                    <Path Stroke="{StaticResource Accent}" StrokeThickness="2.7" StrokeStartLineCap="Round" StrokeEndLineCap="Round"
+                          VerticalAlignment="Center" Data="M 2,9 V 15 M 7,5 V 19 M 12,1.5 V 22.5 M 17,7 V 17 M 22,10 V 14"/>
+                    <TextBlock Text="AudioDSP" Margin="9,0,8,0" FontSize="20" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                    <Border Style="{StaticResource Divider}"/>
+                    <Button Content="载入预设" Click="LoadPreset" Style="{StaticResource Command}"
+                            Tag="M 1 12 V 3 H 6 L 8 5 H 14 V 7 M 1 13 L 3 7 H 15 L 13 13 Z"/>
+                    <Button Content="另存预设" Click="SavePreset" Style="{StaticResource Command}" ToolTip="另存预设  ·  Ctrl+S"
+                            Tag="M 2 2 H 11 L 14 5 V 14 H 2 Z M 5 2 V 6 H 10 V 2 M 5 14 V 9 H 11 V 14"/>
                 </StackPanel>
+                <TextBlock x:Name="PresetName" Style="{StaticResource Caption}" TextTrimming="CharacterEllipsis"
+                           Margin="10,0,15,0" ToolTip="{Binding Text,RelativeSource={RelativeSource Self}}"/>
             </DockPanel>
-            <Border Grid.Row="1" Style="{StaticResource Card}" Margin="0,0,0,12">
-                <Grid>
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="1.4*"/>
-                        <ColumnDefinition Width="1*"/>
-                        <ColumnDefinition Width="Auto"/>
-                    </Grid.ColumnDefinitions>
-                    <StackPanel>
-                        <DockPanel Margin="0,0,0,6">
-                            <TextBlock Text="输入音源" Style="{StaticResource Caption}"/>
-                            <Button x:Name="WindowsVolume" Content="Windows —  ▾" Click="OpenSourceVolume" FontSize="12"
-                                    Margin="12,0,10,0" MinHeight="19" Padding="6,0" Foreground="{StaticResource Accent}"/>
-                            <CheckBox x:Name="FollowWindows" Content="主音量跟随" FontSize="12" Click="ToggleSourceVolume"
-                                      ToolTip="按 Windows 音量与静音自动调整，主音量滑块设置上限。点击左侧按钮选择跟随设备。"/>
-                            <TextBlock x:Name="InputFormat" HorizontalAlignment="Right" Style="{StaticResource Caption}"/>
-                        </DockPanel>
-                        <DockPanel>
-                            <Button DockPanel.Dock="Right" Width="34" Padding="0" FontFamily="Segoe MDL2 Assets" Content="&#xE72C;"
-                                    ToolTip="重新扫描设备" Click="RefreshDevices" Margin="6,0,0,0"/>
-                            <Button DockPanel.Dock="Right" x:Name="PhoneButton" Content="手机麦克风" Click="OpenPhone"
-                                    Margin="6,0,0,0" Padding="8,4" ToolTip="扫码添加手机麦克风，在 AudioDSP 内共享"/>
-                            <Button DockPanel.Dock="Right" x:Name="NoiseFilter" Content="底噪过滤" Click="OpenNoiseFilter"
-                                    Margin="6,0,0,0" Padding="8,4"/>
-                            <Button DockPanel.Dock="Right" x:Name="UseCable" Content="用虚拟声卡" Click="UseCableClicked"
-                                    ToolTip="将输入切换到 VB-CABLE 录音端，保留已有输出" Margin="6,0,0,0" Padding="8,4" Visibility="Collapsed"/>
-                            <ComboBox x:Name="Source" SelectionChanged="SourceChanged"/>
-                        </DockPanel>
-                    </StackPanel>
-                    <Grid Grid.Column="1" Margin="24,0">
-                        <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
-                        <DockPanel Margin="0,0,0,6">
-                            <TextBlock x:Name="MasterCaption" Text="主音量" Style="{StaticResource Caption}"/>
-                            <TextBlock x:Name="MasterValue" DockPanel.Dock="Right" FontSize="12" Foreground="{StaticResource Accent}" MinWidth="64" TextAlignment="Right"/>
-                            <CheckBox x:Name="Loudness" Content="响度增强" DockPanel.Dock="Right" Click="ToggleLoudness"
-                                      FontSize="12" VerticalAlignment="Center" Margin="8,0,0,0" ToolTip="抬高较轻的声音，强信号自动回落。所有输出使用相同的增强量，不影响校准。"/>
-                            <local:PeakMeter x:Name="InputMeter" Margin="12,0,3,0" VerticalAlignment="Center" Height="6" ToolTip="输入峰值"/>
-                        </DockPanel>
-                        <Slider Grid.Row="1" x:Name="Master" Minimum="-60" Maximum="0" Value="-20" SmallChange="0.5" TickFrequency="0.5" IsSnapToTickEnabled="True" ValueChanged="MasterChanged"/>
-                        <ProgressBar Grid.Row="1" x:Name="EffectiveMaster" Visibility="Collapsed" VerticalAlignment="Bottom"
-                                     IsHitTestVisible="False" Height="2" Margin="6,0,6,0" BorderThickness="0"
-                                     Minimum="-60" Maximum="0" Foreground="{StaticResource Accent}" Background="{StaticResource Raised}"/>
-                    </Grid>
-                    <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Bottom">
-                        <ToggleButton x:Name="Panic" Content="全局静音" Style="{StaticResource Mute}" Click="ToggleMasterMute" Height="34" ToolTip="仅静音 AudioDSP 的输出，快捷键 Ctrl+M"/>
-                        <Button x:Name="Run" Margin="9,0,0,0" Height="34" Width="111" Content="开始输出" Style="{StaticResource Primary}" Click="RunClicked" ToolTip="Ctrl+Enter"/>
-                    </StackPanel>
-                </Grid>
-            </Border>
-            <Border Grid.Row="2" Style="{StaticResource Card}" Margin="0,0,0,12">
-                <Grid>
-                    <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
-                    <DockPanel>
-                        <TextBlock Text="分频响应" Style="{StaticResource Heading}"/>
-                        <TextBlock Margin="10,0,16,0" Text="Hz  /  dB" Style="{StaticResource Caption}"/>
-                        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
-                            <CheckBox x:Name="ShowSum" Content="合并曲线" Margin="0,0,17,0" VerticalAlignment="Center" ToolTip="白色虚线为同源信号的理论合并，包含软件延迟，不含硬件延迟及房间响应" Click="ShowSumChanged"/>
-                            <ToggleButton x:Name="Mirror" Content="同声播放" Click="ModeClicked" ToolTip="所有输出恢复全频立体声，保留增益、延迟和均衡器"/>
-                            <ToggleButton x:Name="Crossover" Content="2.1 联动" Click="ModeClicked" Margin="5,0" ToolTip="第一路高通，第二路低通并混为单声道。拖动图表调整分频点"/>
-                            <ToggleButton x:Name="Custom" Content="自定义" Click="ModeClicked" ToolTip="独立设置每路滤波器"/>
-                        </StackPanel>
-                        <StackPanel Orientation="Horizontal" x:Name="Legend" VerticalAlignment="Center" ClipToBounds="True"/>
-                    </DockPanel>
-                    <local:ResponsePlot Grid.Row="1" Margin="0,7,0,0" x:Name="Plot"/>
-                </Grid>
-            </Border>
-            <Grid Grid.Row="3">
-                <Grid.ColumnDefinitions><ColumnDefinition Width="0.37*" MinWidth="340"/><ColumnDefinition Width="0.63*"/></Grid.ColumnDefinitions>
-                <Border Style="{StaticResource Card}" Margin="0,0,12,0" Padding="13,12">
-                    <DockPanel>
-                        <DockPanel DockPanel.Dock="Top" Margin="4,0,2,10">
-                            <Button DockPanel.Dock="Right" Content="＋ 添加输出" Click="AddRoute" Padding="8,4" MinHeight="28"/>
-                            <Button DockPanel.Dock="Right" x:Name="AddUsb" Content="＋ USB 输出" Click="OpenUsbOutputs"
-                                    Foreground="{StaticResource Accent}" Margin="0,0,6,0" Padding="8,4" MinHeight="28"
-                                    ToolTip="选择一台或多台 USB 耳机、音箱或声卡"/>
-                            <TextBlock x:Name="RouteCount" Style="{StaticResource Heading}"/>
-                        </DockPanel>
-                        <Grid DockPanel.Dock="Bottom" Margin="0,8,0,0">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="*"/>
-                                <ColumnDefinition Width="Auto"/>
-                                <ColumnDefinition Width="Auto"/>
-                            </Grid.ColumnDefinitions>
-                            <TextBlock Style="{StaticResource Caption}" Text="调整所选输出顺序" Margin="4,0,0,0"/>
-                            <Button x:Name="MoveUp" Grid.Column="1" Content="↑  上移" FontSize="12" Padding="8,3" MinHeight="26" Click="MoveRoute"/>
-                            <Button x:Name="MoveDown" Grid.Column="2" Content="↓  下移" FontSize="12" Padding="8,3" MinHeight="26" Click="MoveRoute" Margin="6,0,0,0"/>
-                        </Grid>
-                        <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
-                            <StackPanel x:Name="Routes"/>
-                        </ScrollViewer>
-                    </DockPanel>
-                </Border>
-                <Border Grid.Column="1" Style="{StaticResource Card}" Padding="16,12">
-                    <DockPanel>
-                        <Grid DockPanel.Dock="Top" Margin="0,0,0,8">
-                            <Grid.ColumnDefinitions><ColumnDefinition Width="0.31*"/><ColumnDefinition Width="0.69*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-                            <TextBox x:Name="RouteName" MaxLength="36" ToolTip="为当前输出命名" Margin="0,0,9,0" LostKeyboardFocus="RouteNameChanged" KeyDown="RouteNameKeyDown"/>
-                            <ComboBox x:Name="Destination" Grid.Column="1" ToolTip="选择此路对应的物理设备" SelectionChanged="DestinationChanged"/>
-                            <Button Grid.Column="2" Content="移除" x:Name="Remove" Foreground="{StaticResource Red}" Click="RemoveRoute" Margin="9,0,0,0"/>
-                        </Grid>
-                        <local:DeviceVolumeControl x:Name="OutputVolume" DockPanel.Dock="Top" Margin="0,0,0,9"/>
-                        <DockPanel DockPanel.Dock="Top" Margin="0,0,0,9">
-                            <StackPanel Orientation="Horizontal" DockPanel.Dock="Right">
-                                <ToggleButton Content="通道静音" x:Name="RouteMute" Style="{StaticResource Mute}" Click="RouteSwitch" ToolTip="只静音 AudioDSP 的当前通道，其他应用照常播放"/>
-                                <ToggleButton Content="独听" x:Name="RouteSolo" Click="RouteSwitch" ToolTip="只播放标为独听的输出" Margin="6,0"/>
-                                <ToggleButton Content="反相" x:Name="RouteInvert" Click="RouteSwitch" ToolTip="反转信号极性"/>
-                            </StackPanel>
-                            <StackPanel Orientation="Horizontal">
-                                <ToggleButton x:Name="FilterPage" Content="分频与延迟" Click="TabClicked"/>
-                                <ToggleButton x:Name="EqPage" Content="参数均衡" Click="TabClicked" Margin="6,0"/>
-                                <ToggleButton x:Name="SyncPage" Content="同步监测" Click="TabClicked"/>
-                            </StackPanel>
-                        </DockPanel>
-                        <Border DockPanel.Dock="Top" Height="1" Background="{StaticResource Line}"/>
-                        <Grid x:Name="Editor" Margin="0,8,0,0"/>
-                    </DockPanel>
-                </Border>
-            </Grid>
-            <DockPanel Grid.Row="4" Margin="2,10,2,0">
-                <Button DockPanel.Dock="Right" Background="Transparent" Padding="8,1" MinHeight="23" FontSize="12" Content="接线指南" Click="OpenGuide"/>
-                <TextBlock x:Name="BottomInfo" DockPanel.Dock="Right" Margin="10,0,12,0" Style="{StaticResource Caption}"/>
+        </Border>
+        <Border DockPanel.Dock="Bottom" Background="#171D25" BorderBrush="{StaticResource Line}" BorderThickness="0,1,0,0"
+                Padding="12,0,6,0" Height="30">
+            <DockPanel>
+                <Button DockPanel.Dock="Right" Style="{StaticResource ToolButton}" Padding="7,1" MinHeight="23" FontSize="12" Content="接线指南" Click="OpenGuide"/>
+                <Border DockPanel.Dock="Right" Style="{StaticResource Divider}" Height="14"/>
+                <TextBlock x:Name="BottomInfo" DockPanel.Dock="Right" Margin="12,0,2,0" Style="{StaticResource Readout}" FontSize="12"/>
+                <TextBlock Text="&#xE946;" FontFamily="Segoe MDL2 Assets" Style="{StaticResource Caption}" Margin="1,0,7,0"/>
                 <TextBlock x:Name="Notice" TextTrimming="CharacterEllipsis" Style="{StaticResource Caption}"/>
             </DockPanel>
-        </Grid>
-    </ScrollViewer>
+        </Border>
+        <ScrollViewer x:Name="Workspace" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto" CanContentScroll="False">
+            <Grid Margin="10,0" Height="{Binding ViewportHeight,ElementName=Workspace}" MinHeight="634">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition x:Name="PlotRow" Height="1*" MinHeight="147"/>
+                    <RowDefinition Height="8"/>
+                    <RowDefinition x:Name="OutputRow" Height="1.22*" MinHeight="358" MaxHeight="580"/>
+                </Grid.RowDefinitions>
+                <Border Style="{StaticResource Card}" Padding="0" Margin="0,8">
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="1.24*"/>
+                            <ColumnDefinition Width="1*"/>
+                            <ColumnDefinition Width="202"/>
+                        </Grid.ColumnDefinitions>
+                        <StackPanel Margin="12,7,12,8">
+                            <DockPanel Height="25">
+                                <TextBlock Text="IN" Style="{StaticResource LabelCode}"/>
+                                <TextBlock Text="输入音源" Style="{StaticResource Heading}"/>
+                                <Button DockPanel.Dock="Right" x:Name="PhoneButton" Content="手机麦克风" Click="OpenPhone"
+                                        Margin="6,0,0,0" Style="{StaticResource Compact}" MinHeight="24" ToolTip="扫码添加手机麦克风，在 AudioDSP 内共享"/>
+                                <Button DockPanel.Dock="Right" x:Name="NoiseFilter" Content="底噪过滤" Click="OpenNoiseFilter"
+                                        Style="{StaticResource Compact}" MinHeight="24"/>
+                                <TextBlock x:Name="InputFormat" Style="{StaticResource Readout}" FontSize="12" Margin="12,0,5,0" TextTrimming="CharacterEllipsis"/>
+                            </DockPanel>
+                            <DockPanel Margin="0,5,0,5">
+                                <Button DockPanel.Dock="Right" Width="31" Padding="0" FontFamily="Segoe MDL2 Assets" Content="&#xE72C;"
+                                        ToolTip="重新扫描设备" AutomationProperties.Name="重新扫描设备" Click="RefreshDevices" Margin="5,0,0,0"/>
+                                <ComboBox x:Name="Source" SelectionChanged="SourceChanged" AutomationProperties.Name="输入音源" ItemTemplate="{StaticResource DeviceLabel}"/>
+                            </DockPanel>
+                            <DockPanel LastChildFill="False" Height="23">
+                                <Button x:Name="UseCable" DockPanel.Dock="Right" Content="用虚拟声卡" Click="UseCableClicked" Style="{StaticResource Compact}"
+                                        ToolTip="将输入切换到 VB-CABLE 录音端，保留已有输出" MinHeight="23" Visibility="Collapsed"/>
+                                <Button x:Name="WindowsVolume" Content="Windows —  ▾" Click="OpenSourceVolume" Style="{StaticResource Compact}"
+                                        Margin="0,0,12,0" MinHeight="23" Padding="7,0" Foreground="{StaticResource Accent}"/>
+                                <CheckBox x:Name="FollowWindows" Content="主音量跟随" FontSize="12" Click="ToggleSourceVolume"
+                                          ToolTip="按 Windows 音量与静音自动调整，主音量滑块设置上限。点击左侧按钮选择跟随设备。"/>
+                            </DockPanel>
+                        </StackPanel>
+                        <Border Grid.Column="1" BorderBrush="{StaticResource Line}" BorderThickness="1,0" Padding="14,7,14,8">
+                            <Grid>
+                                <Grid.RowDefinitions><RowDefinition Height="25"/><RowDefinition Height="*"/><RowDefinition Height="27"/></Grid.RowDefinitions>
+                                <DockPanel SizeChanged="MasterHeaderResized">
+                                    <TextBlock x:Name="MasterTag" Text="MASTER" Style="{StaticResource LabelCode}"/>
+                                    <TextBlock x:Name="MasterCaption" Text="主音量" Style="{StaticResource Heading}"/>
+                                    <TextBlock x:Name="MasterValue" DockPanel.Dock="Right" Style="{StaticResource Readout}" FontWeight="Bold" FontSize="17"
+                                               Foreground="{StaticResource Accent}" MinWidth="76" TextAlignment="Right"/>
+                                    <CheckBox x:Name="Loudness" Content="响度增强" Click="ToggleLoudness" FontSize="12" VerticalAlignment="Center"
+                                              HorizontalAlignment="Right" Margin="6,0,12,0" ToolTip="抬高较轻的声音，强信号自动回落。所有输出使用相同的增强量，不影响校准。"/>
+                                </DockPanel>
+                                <Grid Grid.Row="1">
+                                    <Slider x:Name="Master" Minimum="-60" Maximum="0" Value="-20" SmallChange="0.5" TickFrequency="0.5"
+                                            IsSnapToTickEnabled="True" ValueChanged="MasterChanged" AutomationProperties.Name="主音量"/>
+                                    <ProgressBar x:Name="EffectiveMaster" Visibility="Collapsed" VerticalAlignment="Bottom" IsHitTestVisible="False" Height="2"
+                                                 Margin="8,0,8,4" BorderThickness="0" Minimum="-60" Maximum="0" Foreground="{StaticResource Accent}" Background="{StaticResource Raised}"/>
+                                </Grid>
+                                <DockPanel Grid.Row="2">
+                                    <TextBlock x:Name="InputPeak" DockPanel.Dock="Right" Style="{StaticResource Readout}" FontSize="12"
+                                               TextAlignment="Right" Width="80" Text="— dBFS" ToolTip="输入峰值"/>
+                                    <local:PeakMeter x:Name="InputMeter" ShowScale="True" ToolTip="输入峰值  ·  dBFS"/>
+                                </DockPanel>
+                            </Grid>
+                        </Border>
+                        <Grid Grid.Column="2" Margin="12,10">
+                            <Grid.RowDefinitions><RowDefinition Height="30"/><RowDefinition Height="*"/></Grid.RowDefinitions>
+                            <DockPanel>
+                                <ToggleButton x:Name="Panic" DockPanel.Dock="Right" Content="全局静音" Style="{StaticResource Mute}"
+                                              Click="ToggleMasterMute" ToolTip="仅静音 AudioDSP 的输出，快捷键 Ctrl+M"/>
+                                <Ellipse x:Name="StatusLight" Fill="{StaticResource Dim}" Height="8" Width="8" Margin="1,0,8,0"/>
+                                <TextBlock x:Name="RunState" Text="准备中" Style="{StaticResource Caption}" TextTrimming="CharacterEllipsis"/>
+                            </DockPanel>
+                            <Button Grid.Row="1" x:Name="Run" Content="开始输出" Margin="0,9,0,0" Style="{StaticResource Primary}"
+                                    Click="RunClicked" ToolTip="Ctrl+Enter" FontSize="14">
+                                <Button.ContentTemplate>
+                                    <DataTemplate>
+                                        <StackPanel Orientation="Horizontal">
+                                            <Path x:Name="Transport" Width="12" Height="12" Margin="0,0,9,0" VerticalAlignment="Center"
+                                                  Fill="{Binding Foreground,RelativeSource={RelativeSource AncestorType=Button}}" Data="M 1 0 L 11 6 L 1 12 Z"/>
+                                            <TextBlock Text="{Binding}"/>
+                                        </StackPanel>
+                                        <DataTemplate.Triggers>
+                                            <DataTrigger Binding="{Binding}" Value="停止输出">
+                                                <Setter TargetName="Transport" Property="Data" Value="M 1 1 H 11 V 11 H 1 Z"/>
+                                            </DataTrigger>
+                                        </DataTemplate.Triggers>
+                                    </DataTemplate>
+                                </Button.ContentTemplate>
+                            </Button>
+                        </Grid>
+                    </Grid>
+                </Border>
+                <Border Grid.Row="1" Style="{StaticResource Card}" Padding="0">
+                    <DockPanel>
+                        <Border DockPanel.Dock="Top" Style="{StaticResource StripHeader}">
+                            <DockPanel>
+                                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                                    <Button x:Name="GraphicEqButton" Content="60 段调音" Click="OpenGraphicEq" Margin="0,0,14,0"
+                                            Padding="9,2" MinHeight="27" ContentTemplate="{StaticResource IconLabel}"
+                                            Tag="M 3 1 V 4 M 1 4 H 5 V 7 H 1 Z M 3 7 V 15 M 8 1 V 9 M 6 9 H 10 V 12 H 6 Z M 8 12 V 15 M 13 1 V 6 M 11 6 H 15 V 9 H 11 Z M 13 9 V 15"
+                                            ToolTip="调节当前输出的图示均衡，查看最近一次扫频的实测 dB"/>
+                                    <CheckBox x:Name="ShowSum" Content="合并曲线" VerticalAlignment="Center" FontSize="12"
+                                              ToolTip="白色虚线为同源信号的理论合并，包含软件延迟，不含硬件延迟及房间响应" Click="ShowSumChanged"/>
+                                    <Border Style="{StaticResource Divider}" Margin="14,0"/>
+                                    <ToggleButton x:Name="Mirror" Content="同声播放" Click="ModeClicked" ToolTip="所有输出恢复全频立体声，保留增益、延迟和均衡器"/>
+                                    <ToggleButton x:Name="Crossover" Content="2.1 联动" Click="ModeClicked" Margin="3,0" ToolTip="第一路高通，第二路低通并混为单声道。拖动分频点或在图上用左右键微调 1 Hz，按住 Shift 调整 10 Hz。"/>
+                                    <ToggleButton x:Name="Custom" Content="自定义" Click="ModeClicked" ToolTip="独立设置每路滤波器"/>
+                                </StackPanel>
+                                <TextBlock Text="分频响应" Style="{StaticResource Heading}" ToolTip="软件处理后的理论频响，不含扬声器与房间响应"/>
+                                <Border Style="{StaticResource Divider}" Margin="15,0"/>
+                                <UniformGrid Rows="1" x:Name="Legend" VerticalAlignment="Center" HorizontalAlignment="Left" ClipToBounds="True"/>
+                            </DockPanel>
+                        </Border>
+                        <local:ResponsePlot x:Name="Plot" AutomationProperties.Name="分频响应"/>
+                    </DockPanel>
+                </Border>
+                <GridSplitter Grid.Row="2" ResizeDirection="Rows" Cursor="SizeNS" MouseDoubleClick="ResetSplit"
+                              ToolTip="拖动调整频响图高度，双击恢复" AutomationProperties.Name="调整频响图高度"/>
+                <Grid Grid.Row="3" Margin="0,0,0,8">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition x:Name="RoutesColumn" Width="0.335*" MinWidth="309" MaxWidth="560"/>
+                        <ColumnDefinition Width="8"/>
+                        <ColumnDefinition x:Name="EditorColumn" Width="0.665*" MinWidth="566"/>
+                    </Grid.ColumnDefinitions>
+                    <GridSplitter Grid.Column="1" ResizeDirection="Columns" Cursor="SizeWE" MouseDoubleClick="ResetSplit"
+                                  ToolTip="拖动调整设备列表宽度，双击恢复" AutomationProperties.Name="调整设备列表宽度"/>
+                    <Border Style="{StaticResource Card}" Padding="0">
+                        <DockPanel>
+                            <Border DockPanel.Dock="Top" Style="{StaticResource StripHeader}">
+                                <DockPanel Height="30">
+                                    <Button DockPanel.Dock="Right" Content="＋ 添加输出" Click="AddRoute" Style="{StaticResource Compact}" Padding="7,2"/>
+                                    <Button DockPanel.Dock="Right" x:Name="AddUsb" Content="＋ USB 输出" Click="OpenUsbOutputs" Style="{StaticResource Compact}"
+                                            Foreground="{StaticResource Accent}" Margin="0,0,5,0" Padding="7,2" ToolTip="选择一台或多台 USB 耳机、音箱或声卡"/>
+                                    <TextBlock Text="输出设备" Style="{StaticResource Heading}"/>
+                                    <TextBlock x:Name="RouteCount" Style="{StaticResource Readout}" Margin="9,0,2,0" ToolTip="已启用 / 全部输出"/>
+                                </DockPanel>
+                            </Border>
+                            <Border DockPanel.Dock="Bottom" BorderBrush="{StaticResource Line}" BorderThickness="0,1,0,0" Padding="9,7" Background="#1E252E">
+                                <DockPanel LastChildFill="False">
+                                    <Button x:Name="MoveDown" DockPanel.Dock="Right" Content="↓  下移" Style="{StaticResource Compact}"
+                                            Click="MoveRoute" Margin="5,0,0,0" ToolTip="下移所选输出"/>
+                                    <Button x:Name="MoveUp" DockPanel.Dock="Right" Content="↑  上移" Style="{StaticResource Compact}"
+                                            Click="MoveRoute" ToolTip="上移所选输出"/>
+                                    <Button Content="全部设备音量" x:Name="Volumes" Click="OpenDeviceVolumes"
+                                            ContentTemplate="{StaticResource IconLabel}" Style="{StaticResource Compact}"
+                                            Tag="M 1 6 H 4 L 8 2.5 V 13.5 L 4 10 H 1 Z M 10.5 5 Q 13 8 10.5 11 M 13 3 Q 17 8 13 13"/>
+                                </DockPanel>
+                            </Border>
+                            <ScrollViewer x:Name="RouteList" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Background="#141A21">
+                                <StackPanel x:Name="Routes"/>
+                            </ScrollViewer>
+                        </DockPanel>
+                    </Border>
+                    <Border Grid.Column="2" Style="{StaticResource Card}" Padding="0">
+                        <DockPanel>
+                            <Border DockPanel.Dock="Top" Style="{StaticResource StripHeader}" Padding="0">
+                                <DockPanel>
+                                    <Border x:Name="RouteStripe" Width="3"/>
+                                    <DockPanel Margin="9,6,11,6" Height="30">
+                                        <TextBlock x:Name="RouteIndex" Style="{StaticResource LabelCode}" Width="52" Margin="0,0,5,0"/>
+                                        <Button DockPanel.Dock="Right" Content="移除" x:Name="Remove" Foreground="{StaticResource Red}"
+                                                Style="{StaticResource Compact}" Click="RemoveRoute" Margin="7,0,0,0" ToolTip="移除当前输出通道"/>
+                                        <Grid>
+                                            <Grid.ColumnDefinitions><ColumnDefinition Width="0.28*"/><ColumnDefinition Width="0.72*"/></Grid.ColumnDefinitions>
+                                            <TextBox x:Name="RouteName" MaxLength="36" ToolTip="为当前输出命名" Margin="0,0,7,0"
+                                                     LostKeyboardFocus="RouteNameChanged" KeyDown="RouteNameKeyDown" AutomationProperties.Name="输出名称"/>
+                                            <ComboBox x:Name="Destination" Grid.Column="1" ToolTip="选择此路对应的物理设备" ItemTemplate="{StaticResource DeviceLabel}"
+                                                      SelectionChanged="DestinationChanged" AutomationProperties.Name="输出设备"/>
+                                        </Grid>
+                                    </DockPanel>
+                                </DockPanel>
+                            </Border>
+                            <local:DeviceVolumeControl x:Name="OutputVolume" DockPanel.Dock="Top" Margin="12,7,12,6"/>
+                            <Border DockPanel.Dock="Top" Background="#171E26" BorderBrush="{StaticResource Line}" BorderThickness="0,1" Padding="1,0,11,0">
+                                <DockPanel Height="38">
+                                    <StackPanel Orientation="Horizontal" DockPanel.Dock="Right" VerticalAlignment="Center">
+                                        <ToggleButton Content="通道静音" x:Name="RouteMute" Style="{StaticResource Mute}" Click="RouteSwitch"
+                                                      ToolTip="只静音 AudioDSP 的当前通道，其他应用照常播放"/>
+                                        <ToggleButton Content="独听" x:Name="RouteSolo" Style="{StaticResource Solo}" Click="RouteSwitch"
+                                                      ToolTip="只播放标为独听的输出" Margin="5,0"/>
+                                        <ToggleButton Content="反相" x:Name="RouteInvert" Click="RouteSwitch" ToolTip="反转信号极性"/>
+                                    </StackPanel>
+                                    <StackPanel Orientation="Horizontal">
+                                        <ToggleButton x:Name="FilterPage" Content="分频与延迟" Style="{StaticResource PageTab}" Click="TabClicked"/>
+                                        <ToggleButton x:Name="EqPage" Content="参数均衡" Style="{StaticResource PageTab}" Click="TabClicked"/>
+                                        <ToggleButton x:Name="SyncPage" Content="同步监测" Style="{StaticResource PageTab}" Click="TabClicked"/>
+                                    </StackPanel>
+                                </DockPanel>
+                            </Border>
+                            <Grid x:Name="Editor" Margin="12,5,12,6"/>
+                        </DockPanel>
+                    </Border>
+                </Grid>
+            </Grid>
+        </ScrollViewer>
+    </DockPanel>
 </Window>

@@ -23,6 +23,7 @@ internal static partial class Program
         Run("crossover matrix", FilterMatrix);
         Run("LR4 summation", Summation);
         Run("parametric EQ", Equalization);
+        Run("graphic EQ", GraphicEqualization);
         Run("channel, polarity and gain", Channels);
         Run("delay and sine response", Delays);
         Run("routing", Routes);
